@@ -64,6 +64,11 @@ const MIGRATIONS: Record<number, Migration> = {
     difficulty: typeof data.difficulty === 'number' ? data.difficulty : 0,
     unlockedDifficulty: typeof data.unlockedDifficulty === 'number' ? data.unlockedDifficulty : 0,
   }),
+  4: (data) => ({
+    ...data,
+    version: 5,
+    traps: Array.isArray(data.traps) ? data.traps : [],
+  }),
 };
 
 /** Bring an arbitrary persisted payload up to the current save version. */

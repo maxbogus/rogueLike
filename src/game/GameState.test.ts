@@ -412,3 +412,86 @@ describe('GameState.unlockNextDifficulty', () => {
     expect(state.unlockNextDifficulty()).toBe(false);
   });
 });
+
+describe('GameState traps', () => {
+  it('triggers a damage trap when stepping on it, once', () => {
+    const state = GameState.createNew(1);
+    const origin = state.position;
+    state.placeTrap('spike_trap', { x: origin.x + 1, y: origin.y });
+
+    const hit = state.move(1, 0);
+    expect(hit).toEqual({ trapId: 'spike_trap', damage: 3, energyDrain: 0 });
+    expect(state.integrity).toBe(PLAYER.stats.hp - 3);
+    expect(state.traps[0].triggered).toBe(true);
+
+    // leaving and returning does not trigger the spent trap again
+    state.move(-1, 0);
+    state.move(1, 0);
+    expect(state.integrity).toBe(PLAYER.stats.hp - 3);
+  });
+
+  it('applies an energy-drain debuff', () => {
+    const state = GameState.createNew(1);
+    const origin = state.position;
+    state.placeTrap('snare', { x: origin.x + 1, y: origin.y });
+
+    const hit = state.move(1, 0);
+    expect(hit?.energyDrain).toBe(20);
+    expect(state.energy).toBe(DEFAULT_ENERGY - 20);
+    expect(state.integrity).toBe(PLAYER.stats.hp);
+  });
+
+  it('clamps energy drain at zero', () => {
+    const base = GameState.createNew(1);
+    const origin = base.position;
+    base.placeTrap('snare', { x: origin.x + 1, y: origin.y });
+    const state = GameState.fromSave({ ...base.toJSON(), energy: 10 });
+
+    state.move(1, 0);
+    expect(state.energy).toBe(0);
+  });
+
+  it('detects traps based on the hero awareness', () => {
+    const base = GameState.createNew(1);
+    base.placeTrap('spike_trap', base.position); // detectThreshold 1
+    base.placeTrap('snare', base.position); // detectThreshold 2
+
+    const unaware = GameState.fromSave(base.toJSON());
+    expect(unaware.detectedTraps).toHaveLength(0);
+
+    const aware1 = GameState.fromSave({ ...base.toJSON(), awareness: 1 });
+    expect(aware1.detectedTraps.map((trap) => trap.trapId)).toEqual(['spike_trap']);
+
+    const aware2 = GameState.fromSave({ ...base.toJSON(), awareness: 2 });
+    expect(aware2.detectedTraps).toHaveLength(2);
+  });
+
+  it('serialises traps through toJSON/fromSave', () => {
+    const state = GameState.createNew(3);
+    state.placeTrap('spike_trap', { x: 4, y: 5 });
+
+    const restored = GameState.fromSave(state.toJSON());
+    expect(restored.traps).toEqual(state.traps);
+    expect(restored.traps[0].triggered).toBe(false);
+  });
+
+  it('clears traps when climbing to a new floor', () => {
+    const state = GameState.createNew(1);
+    state.placeTrap('spike_trap', state.position);
+    expect(state.traps).toHaveLength(1);
+
+    state.ascend();
+    expect(state.traps).toHaveLength(0);
+  });
+
+  it('can kill the hero with a lethal trap', () => {
+    const state = GameState.createNew(1);
+    state.takeDamage(PLAYER.stats.hp - 1);
+    const origin = state.position;
+    state.placeTrap('spike_trap', { x: origin.x + 1, y: origin.y });
+
+    state.move(1, 0);
+    expect(state.integrity).toBe(0);
+    expect(state.isAlive()).toBe(false);
+  });
+});

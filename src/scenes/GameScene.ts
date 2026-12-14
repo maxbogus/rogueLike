@@ -3,6 +3,7 @@ import { hexToNumber } from '../data/contrast';
 import { PLAYER } from '../data/entities';
 import { ITEMS } from '../data/items';
 import { PALETTE, TILE_COLORS, TILE_GLYPHS } from '../data/palette';
+import { TRAPS } from '../data/traps';
 import { computeFog, visionRadius } from '../domain/map/fog';
 import { canStep, isExit } from '../domain/map/movement';
 import { GameState } from '../game/GameState';
@@ -26,6 +27,7 @@ export default class GameScene extends Phaser.Scene {
   private statusText!: Phaser.GameObjects.Text;
   private inventoryText!: Phaser.GameObjects.Text;
   private itemTexts: Phaser.GameObjects.Text[] = [];
+  private trapTexts: Phaser.GameObjects.Text[] = [];
   private stairsText?: Phaser.GameObjects.Text;
   private mapGraphics!: Phaser.GameObjects.Graphics;
   private fogGraphics!: Phaser.GameObjects.Graphics;
@@ -38,6 +40,7 @@ export default class GameScene extends Phaser.Scene {
     this.state = data.gameState ?? GameState.createNew(data.seed);
     this.player = undefined;
     this.itemTexts = [];
+    this.trapTexts = [];
     this.stairsText = undefined;
   }
 
@@ -48,6 +51,7 @@ export default class GameScene extends Phaser.Scene {
     this.mapGraphics = this.add.graphics();
     this.drawMap();
     this.renderItems();
+    this.renderTraps();
     this.fogGraphics = this.add.graphics();
     this.renderFog();
     this.spawnPlayer();
@@ -116,6 +120,26 @@ export default class GameScene extends Phaser.Scene {
         )
         .setOrigin(0.5);
     });
+  }
+
+  /** Render traps the hero's awareness reveals (spent traps stay hidden). */
+  private renderTraps(): void {
+    for (const text of this.trapTexts) {
+      text.destroy();
+    }
+    this.trapTexts = this.state.detectedTraps
+      .filter((placement) => !placement.triggered)
+      .map((placement) => {
+        const config = TRAPS[placement.trapId];
+        return this.add
+          .text(
+            placement.position.x * TILE_SIZE + TILE_SIZE / 2,
+            placement.position.y * TILE_SIZE + TILE_SIZE / 2,
+            config?.glyph ?? '?',
+            { fontSize: '14px', color: config?.color ?? PALETTE.ui.text },
+          )
+          .setOrigin(0.5);
+      });
   }
 
   private renderFog(): void {
@@ -228,6 +252,7 @@ export default class GameScene extends Phaser.Scene {
   private redrawScene(): void {
     this.drawMap();
     this.renderItems();
+    this.renderTraps();
     this.renderFog();
     this.spawnPlayer();
     this.renderHud();

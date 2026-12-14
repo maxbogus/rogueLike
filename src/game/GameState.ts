@@ -2,12 +2,14 @@ import { PLAYER } from '../data/entities';
 import { ITEMS, type Visibility } from '../data/items';
 import { RECIPES } from '../data/recipes';
 import { FLOORS_PER_DIFFICULTY, floorsForDifficulty } from '../data/story/tiers';
+import { TRAPS } from '../data/traps';
 import type { Position } from '../domain/entities/Entity';
 import { visibleCells, visionRadius } from '../domain/map/fog';
 import { DungeonGenerator, type GeneratedFloor } from '../procedural/DungeonGenerator';
 import { materializeRecipe } from './materialize';
+import { isTrapDetected, resolveTrapTrigger, type TrapPlacement, type TrapTrigger } from './traps';
 
-export const SAVE_VERSION = 4;
+export const SAVE_VERSION = 5;
 export const DEFAULT_ENERGY = 100;
 export const START_POSITION: Position = { x: 1, y: 1 };
 
@@ -42,6 +44,14 @@ function cloneFloorItems(items: FloorItem[]): FloorItem[] {
   return items.map((item) => ({ itemId: item.itemId, position: { ...item.position } }));
 }
 
+function cloneTraps(traps: TrapPlacement[]): TrapPlacement[] {
+  return traps.map((trap) => ({
+    trapId: trap.trapId,
+    position: { ...trap.position },
+    triggered: trap.triggered,
+  }));
+}
+
 /** Fresh per-run fields for a climb starting at `floor` (start and tier reset). */
 function freshRun(seed: number, floor: number) {
   const currentMap = DungeonGenerator.generate(seed, floor);
@@ -55,6 +65,7 @@ function freshRun(seed: number, floor: number) {
     inventory: [...PLAYER.startingInventory],
     equipment: { weapon: null, armor: null },
     floorItems: [] as FloorItem[],
+    traps: [] as TrapPlacement[],
     explored: visibleCells(currentMap, currentMap.start, visionRadius(0)),
   };
 }
@@ -77,6 +88,7 @@ export interface GameStateData {
   inventory: string[];
   equipment: Equipment;
   floorItems: FloorItem[];
+  traps: TrapPlacement[];
   explored: string[];
 }
 
@@ -133,6 +145,7 @@ export class GameState {
       inventory: [...data.inventory],
       equipment,
       floorItems: data.floorItems ? cloneFloorItems(data.floorItems) : [],
+      traps: Array.isArray(data.traps) ? cloneTraps(data.traps) : [],
       explored,
     });
   }
@@ -145,6 +158,7 @@ export class GameState {
       inventory: [...this.data.inventory],
       equipment: cloneEquipment(this.data.equipment),
       floorItems: cloneFloorItems(this.data.floorItems),
+      traps: cloneTraps(this.data.traps),
       explored: [...this.data.explored],
     };
   }
@@ -202,6 +216,18 @@ export class GameState {
     return cloneFloorItems(this.data.floorItems);
   }
 
+  get traps(): TrapPlacement[] {
+    return cloneTraps(this.data.traps);
+  }
+
+  /** Traps the hero can see given the current `awareness` stat. */
+  get detectedTraps(): TrapPlacement[] {
+    return this.traps.filter((trap) => {
+      const config = TRAPS[trap.trapId];
+      return config !== undefined && isTrapDetected(config, this.data.awareness);
+    });
+  }
+
   get maxIntegrity(): number {
     return PLAYER.stats.hp;
   }
@@ -247,12 +273,42 @@ export class GameState {
     return this.data.integrity > 0;
   }
 
-  /** Move by a delta; bounds/collision are checked by the caller (map layer). */
-  move(dx: number, dy: number): void {
+  /**
+   * Move by a delta; bounds/collision are checked by the caller (map layer).
+   * Stepping onto an untriggered trap fires it and returns its effect.
+   */
+  move(dx: number, dy: number): TrapTrigger | null {
     this.data.position = {
       x: this.data.position.x + dx,
       y: this.data.position.y + dy,
     };
+    return this.triggerTrapAt(this.data.position);
+  }
+
+  /** Fire the first untriggered trap at `position` (defaults to the hero's cell). */
+  triggerTrapAt(position: Position = this.data.position): TrapTrigger | null {
+    const placement = this.data.traps.find(
+      (trap) => !trap.triggered && trap.position.x === position.x && trap.position.y === position.y,
+    );
+    if (!placement) {
+      return null;
+    }
+    const config = TRAPS[placement.trapId];
+    if (!config) {
+      return null;
+    }
+    const trigger = resolveTrapTrigger(config, placement);
+    if (!trigger) {
+      return null;
+    }
+    placement.triggered = true;
+    if (trigger.damage > 0) {
+      this.takeDamage(trigger.damage);
+    }
+    if (trigger.energyDrain > 0) {
+      this.data.energy = Math.max(0, this.data.energy - trigger.energyDrain);
+    }
+    return trigger;
   }
 
   /** Reduce integrity (HP); clamped at 0, non-positive amounts are ignored. */
@@ -275,6 +331,11 @@ export class GameState {
   /** Place an item on a floor cell (spawn/loot hook; T3.7 randomises placement). */
   placeItem(itemId: string, position: Position): void {
     this.data.floorItems.push({ itemId, position: { ...position } });
+  }
+
+  /** Place an untriggered trap on a floor cell (spawn hook; T3.6). */
+  placeTrap(trapId: string, position: Position): void {
+    this.data.traps.push({ trapId, position: { ...position }, triggered: false });
   }
 
   /** Pick up the first floor item at `position` (defaults to the player's cell). */
@@ -400,6 +461,7 @@ export class GameState {
     this.data.floor += 1;
     this.data.currentMap = DungeonGenerator.generate(this.data.seed, this.data.floor);
     this.data.floorItems = [];
+    this.data.traps = [];
     this.data.position = { ...this.data.currentMap.start };
     this.data.explored = [];
     this.revealAround(this.data.position, visionRadius(this.data.awareness));
