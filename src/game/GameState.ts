@@ -1,10 +1,21 @@
 import { PLAYER } from '../data/entities';
+import { ITEMS } from '../data/items';
 import type { Position } from '../domain/entities/Entity';
 import { DungeonGenerator, type GeneratedFloor } from '../procedural/DungeonGenerator';
 
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
 export const DEFAULT_ENERGY = 100;
 export const START_POSITION: Position = { x: 1, y: 1 };
+
+export interface Equipment {
+  weapon: string | null;
+  armor: string | null;
+}
+
+export interface FloorItem {
+  itemId: string;
+  position: Position;
+}
 
 /** Deep copy of a generated floor so callers cannot mutate internal state. */
 function cloneFloor(map: GeneratedFloor): GeneratedFloor {
@@ -19,6 +30,14 @@ function cloneFloor(map: GeneratedFloor): GeneratedFloor {
   };
 }
 
+function cloneEquipment(equipment: Equipment): Equipment {
+  return { weapon: equipment.weapon, armor: equipment.armor };
+}
+
+function cloneFloorItems(items: FloorItem[]): FloorItem[] {
+  return items.map((item) => ({ itemId: item.itemId, position: { ...item.position } }));
+}
+
 /** Serializable snapshot of a run. `version` drives save migrations (T1.4). */
 export interface GameStateData {
   version: number;
@@ -31,6 +50,8 @@ export interface GameStateData {
   position: Position;
   currentMap: GeneratedFloor;
   inventory: string[];
+  equipment: Equipment;
+  floorItems: FloorItem[];
 }
 
 /**
@@ -56,6 +77,8 @@ export class GameState {
       position: { ...currentMap.start },
       currentMap,
       inventory: [...PLAYER.startingInventory],
+      equipment: { weapon: null, armor: null },
+      floorItems: [],
     });
   }
 
@@ -63,6 +86,9 @@ export class GameState {
     const currentMap = data.currentMap
       ? cloneFloor(data.currentMap)
       : DungeonGenerator.generate(data.seed, data.floor);
+    const equipment = data.equipment
+      ? cloneEquipment(data.equipment)
+      : { weapon: null, armor: null };
     return new GameState({
       version: data.version ?? SAVE_VERSION,
       seed: data.seed,
@@ -73,6 +99,8 @@ export class GameState {
       position: { ...data.position },
       currentMap,
       inventory: [...data.inventory],
+      equipment,
+      floorItems: data.floorItems ? cloneFloorItems(data.floorItems) : [],
     });
   }
 
@@ -82,6 +110,8 @@ export class GameState {
       position: { ...this.data.position },
       currentMap: cloneFloor(this.data.currentMap),
       inventory: [...this.data.inventory],
+      equipment: cloneEquipment(this.data.equipment),
+      floorItems: cloneFloorItems(this.data.floorItems),
     };
   }
 
@@ -103,6 +133,37 @@ export class GameState {
 
   get inventory(): string[] {
     return [...this.data.inventory];
+  }
+
+  get equipment(): Equipment {
+    return cloneEquipment(this.data.equipment);
+  }
+
+  get floorItems(): FloorItem[] {
+    return cloneFloorItems(this.data.floorItems);
+  }
+
+  get maxIntegrity(): number {
+    return PLAYER.stats.hp;
+  }
+
+  get attack(): number {
+    return PLAYER.stats.attack + this.equipmentBonus('attackBonus');
+  }
+
+  get defence(): number {
+    return PLAYER.stats.defence + this.equipmentBonus('defenceBonus');
+  }
+
+  private equipmentBonus(field: 'attackBonus' | 'defenceBonus'): number {
+    let bonus = 0;
+    for (const itemId of [this.data.equipment.weapon, this.data.equipment.armor]) {
+      if (!itemId) {
+        continue;
+      }
+      bonus += ITEMS[itemId]?.effect[field] ?? 0;
+    }
+    return bonus;
   }
 
   isAlive(): boolean {
@@ -134,10 +195,73 @@ export class GameState {
     this.addToInventory(itemId);
   }
 
+  /** Place an item on a floor cell (spawn/loot hook; T3.7 randomises placement). */
+  placeItem(itemId: string, position: Position): void {
+    this.data.floorItems.push({ itemId, position: { ...position } });
+  }
+
+  /** Pick up the first floor item at `position` (defaults to the player's cell). */
+  pickUpFromFloor(position: Position = this.data.position): string | null {
+    const index = this.data.floorItems.findIndex(
+      (item) => item.position.x === position.x && item.position.y === position.y,
+    );
+    if (index === -1) {
+      return null;
+    }
+    const [picked] = this.data.floorItems.splice(index, 1);
+    this.data.inventory.push(picked.itemId);
+    return picked.itemId;
+  }
+
+  /** Use a consumable from the inventory: consume it and apply its effect. */
+  useItem(itemId: string): boolean {
+    const config = ITEMS[itemId];
+    if (!config || config.kind !== 'consumable' || !this.hasItem(itemId)) {
+      return false;
+    }
+    this.removeOne(itemId);
+    const heal = config.effect.heal ?? 0;
+    if (heal > 0) {
+      this.data.integrity = Math.min(this.maxIntegrity, this.data.integrity + heal);
+    }
+    return true;
+  }
+
+  /** Equip a weapon or armor from the inventory; any previous item returns to the bag. */
+  equipItem(itemId: string): boolean {
+    const config = ITEMS[itemId];
+    if (!config || !this.hasItem(itemId)) {
+      return false;
+    }
+    if (config.kind !== 'weapon' && config.kind !== 'armor') {
+      return false;
+    }
+    const slot: keyof Equipment = config.kind;
+    this.removeOne(itemId);
+    const previous = this.data.equipment[slot];
+    if (previous) {
+      this.data.inventory.push(previous);
+    }
+    this.data.equipment[slot] = itemId;
+    return true;
+  }
+
+  private hasItem(itemId: string): boolean {
+    return this.data.inventory.includes(itemId);
+  }
+
+  private removeOne(itemId: string): void {
+    const index = this.data.inventory.indexOf(itemId);
+    if (index !== -1) {
+      this.data.inventory.splice(index, 1);
+    }
+  }
+
   /** Go down one floor and respawn at the start position. */
   descend(): void {
     this.data.floor += 1;
     this.data.currentMap = DungeonGenerator.generate(this.data.seed, this.data.floor);
+    this.data.floorItems = [];
     this.data.position = { ...this.data.currentMap.start };
   }
 }

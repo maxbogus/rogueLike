@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { createActor } from 'xstate';
+import { ITEMS } from '../data/items';
 import { canStep, isExit } from '../domain/map/movement';
 import { GameState } from '../game/GameState';
 import { gameFlowMachine, type GameFlowEvent } from '../machine/gameFlowMachine';
@@ -17,6 +18,9 @@ export default class GameScene extends Phaser.Scene {
   private state!: GameState;
   private player!: Phaser.GameObjects.Text;
   private sendFlow?: (event: GameFlowEvent) => void;
+  private statusText!: Phaser.GameObjects.Text;
+  private inventoryText!: Phaser.GameObjects.Text;
+  private itemTexts: Phaser.GameObjects.Text[] = [];
 
   constructor() {
     super({ key: 'GameScene' });
@@ -33,13 +37,24 @@ export default class GameScene extends Phaser.Scene {
     this.sendFlow = (event) => flow.send(event);
 
     this.drawMap();
+    this.renderItems();
     this.spawnPlayer();
+
+    const hudY = this.state.currentMap.height * TILE_SIZE + 8;
+    this.statusText = this.add.text(8, hudY, '', { fontSize: '12px', color: '#ffffff' });
+    this.inventoryText = this.add.text(8, hudY + 16, '', {
+      fontSize: '12px',
+      color: '#ffffff',
+      wordWrap: { width: 780 },
+    });
+    this.renderHud();
 
     const keyboard = this.input.keyboard;
     keyboard?.on('keydown-UP', () => this.tryMove(0, -1));
     keyboard?.on('keydown-DOWN', () => this.tryMove(0, 1));
     keyboard?.on('keydown-LEFT', () => this.tryMove(-1, 0));
     keyboard?.on('keydown-RIGHT', () => this.tryMove(1, 0));
+    keyboard?.on('keydown', (event: KeyboardEvent) => this.onKey(event));
   }
 
   private drawMap(): void {
@@ -53,6 +68,23 @@ export default class GameScene extends Phaser.Scene {
     }
   }
 
+  private renderItems(): void {
+    for (const text of this.itemTexts) {
+      text.destroy();
+    }
+    this.itemTexts = this.state.floorItems.map((item) => {
+      const config = ITEMS[item.itemId];
+      return this.add
+        .text(
+          item.position.x * TILE_SIZE + TILE_SIZE / 2,
+          item.position.y * TILE_SIZE + TILE_SIZE / 2,
+          config?.glyph ?? '?',
+          { fontSize: '14px', color: config?.color ?? '#ffffff' },
+        )
+        .setOrigin(0.5);
+    });
+  }
+
   private spawnPlayer(): void {
     const pos = this.state.position;
     this.player = this.add
@@ -61,6 +93,50 @@ export default class GameScene extends Phaser.Scene {
         color: '#e6e6e6',
       })
       .setOrigin(0.5);
+  }
+
+  private renderHud(): void {
+    const equipped = this.state.equipment;
+    this.statusText.setText(
+      `integrity ${this.state.integrity}/${this.state.maxIntegrity}  atk ${this.state.attack}  def ${this.state.defence}  weapon ${equipped.weapon ?? '-'}  armor ${equipped.armor ?? '-'}`,
+    );
+    const items = this.state.inventory
+      .map((id, index) => `${index + 1}:${ITEMS[id]?.name ?? id}`)
+      .join('  ');
+    this.inventoryText.setText(
+      `Инвентарь: ${items || '(пусто)'}  [E] поднять  [1-9] использовать/надеть`,
+    );
+  }
+
+  private onKey(event: KeyboardEvent): void {
+    const key = event.key.toLowerCase();
+    if (key === 'e') {
+      this.tryPickUp();
+    } else if (key >= '1' && key <= '9') {
+      this.useOrEquip(Number(key) - 1);
+    }
+  }
+
+  private tryPickUp(): void {
+    const picked = this.state.pickUpFromFloor();
+    if (picked) {
+      this.renderItems();
+      this.renderHud();
+    }
+  }
+
+  private useOrEquip(index: number): void {
+    const itemId = this.state.inventory[index];
+    if (!itemId) {
+      return;
+    }
+    const changed =
+      ITEMS[itemId]?.kind === 'consumable'
+        ? this.state.useItem(itemId)
+        : this.state.equipItem(itemId);
+    if (changed) {
+      this.renderHud();
+    }
   }
 
   private tryMove(dx: number, dy: number): void {

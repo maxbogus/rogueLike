@@ -108,3 +108,86 @@ describe('GameState.currentMap', () => {
     expect(state.currentMap.tiles[0][0]).toBe(before);
   });
 });
+
+describe('GameState floor items and inventory', () => {
+  it('picks up an item from the floor into the inventory', () => {
+    const state = GameState.createNew(1);
+    state.placeItem('potion', state.position);
+    expect(state.floorItems).toHaveLength(1);
+
+    const picked = state.pickUpFromFloor();
+    expect(picked).toBe('potion');
+    expect(state.inventory).toContain('potion');
+    expect(state.floorItems).toHaveLength(0);
+  });
+
+  it('returns null when there is nothing to pick up', () => {
+    const state = GameState.createNew(1);
+    expect(state.pickUpFromFloor()).toBeNull();
+  });
+
+  it('uses a consumable to heal integrity', () => {
+    const state = GameState.createNew(1);
+    state.addToInventory('potion');
+    state.takeDamage(6);
+    expect(state.useItem('potion')).toBe(true);
+    expect(state.integrity).toBe(9);
+    expect(state.inventory).not.toContain('potion');
+  });
+
+  it('does not use non-consumable or missing items', () => {
+    const state = GameState.createNew(1);
+    state.addToInventory('sword');
+    expect(state.useItem('sword')).toBe(false);
+    expect(state.useItem('potion')).toBe(false);
+  });
+
+  it('equips a weapon and raises attack', () => {
+    const state = GameState.createNew(1);
+    state.addToInventory('sword');
+    expect(state.attack).toBe(PLAYER.stats.attack);
+    expect(state.equipItem('sword')).toBe(true);
+    expect(state.equipment.weapon).toBe('sword');
+    expect(state.attack).toBe(PLAYER.stats.attack + 2);
+    expect(state.inventory).not.toContain('sword');
+  });
+
+  it('equipping another weapon swaps the previous one back to inventory', () => {
+    const state = GameState.createNew(1);
+    state.addToInventory('sword');
+    state.addToInventory('dagger');
+    state.equipItem('sword');
+    expect(state.attack).toBe(PLAYER.stats.attack + 2);
+
+    expect(state.equipItem('dagger')).toBe(true);
+    expect(state.equipment.weapon).toBe('dagger');
+    expect(state.inventory).toContain('sword');
+    expect(state.attack).toBe(PLAYER.stats.attack + 1);
+  });
+
+  it('equips armor and raises defence', () => {
+    const state = GameState.createNew(1);
+    state.addToInventory('armor');
+    expect(state.equipItem('armor')).toBe(true);
+    expect(state.equipment.armor).toBe('armor');
+    expect(state.defence).toBe(PLAYER.stats.defence + 1);
+  });
+
+  it('cannot equip artifacts or missing items', () => {
+    const state = GameState.createNew(1);
+    expect(state.equipItem('memory_fragment')).toBe(false);
+    expect(state.equipItem('sword')).toBe(false);
+  });
+
+  it('serialises equipment and floor items through toJSON/fromSave', () => {
+    const state = GameState.createNew(3);
+    state.placeItem('armor', { x: 5, y: 6 });
+    state.addToInventory('sword');
+    state.equipItem('sword');
+
+    const restored = GameState.fromSave(state.toJSON());
+    expect(restored.toJSON()).toEqual(state.toJSON());
+    expect(restored.attack).toBe(PLAYER.stats.attack + 2);
+    expect(restored.floorItems).toEqual([{ itemId: 'armor', position: { x: 5, y: 6 } }]);
+  });
+});

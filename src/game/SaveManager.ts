@@ -43,6 +43,17 @@ const MIGRATIONS: Record<number, Migration> = {
       inventory: Array.isArray(data.inventory) ? data.inventory : [],
     };
   },
+  1: (data) => {
+    const equipment = data.equipment;
+    const hasEquipment =
+      equipment !== null && typeof equipment === 'object' && Array.isArray(equipment) === false;
+    return {
+      ...data,
+      version: 2,
+      equipment: hasEquipment ? equipment : { weapon: null, armor: null },
+      floorItems: Array.isArray(data.floorItems) ? data.floorItems : [],
+    };
+  },
 };
 
 /** Bring an arbitrary persisted payload up to the current save version. */

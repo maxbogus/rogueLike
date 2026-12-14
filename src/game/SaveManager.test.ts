@@ -103,6 +103,29 @@ describe('SaveManager', () => {
     expect(data?.currentMap.theme.floor).toBe(1);
   });
 
+  it('migrates a v1 save to the current version with empty equipment and floor items', () => {
+    const storage = new MemoryStorage();
+    storage.setRaw(
+      SAVE_KEY,
+      JSON.stringify({
+        version: 1,
+        seed: 3,
+        floor: 1,
+        integrity: 7,
+        energy: 50,
+        awareness: 1,
+        position: { x: 2, y: 2 },
+        inventory: [],
+      }),
+    );
+
+    const data = new SaveManager(storage).load()?.toJSON();
+    expect(data?.version).toBe(SAVE_VERSION);
+    expect(data?.equipment).toEqual({ weapon: null, armor: null });
+    expect(data?.floorItems).toEqual([]);
+    expect(data?.integrity).toBe(7);
+  });
+
   it('returns null on malformed json', () => {
     const storage = new MemoryStorage();
     storage.setRaw(SAVE_KEY, '{not valid json');
