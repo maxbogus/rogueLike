@@ -133,7 +133,7 @@ export interface Hero {
   codename: typeof REDACTED;
   /** True name; `null` while not yet authored (T4.1c). */
   name: string | null;
-  /** Difficulty tier whose completion reveals the name (first revelation). */
+  /** Difficulty tier at which the name is revealed (the tier where «Имя» is reachable). */
   nameRevealedAtTier: number;
 }
 

@@ -94,15 +94,37 @@ describe('story content (T4.1c)', () => {
 });
 
 describe('heroNameAt', () => {
-  it('hides the name during the first climb and reveals it after', () => {
+  it('hides the name before the name tier and reveals it on it', () => {
     const hero = { ...HERO, name: 'Алексей' };
     expect(heroNameAt(hero, 0)).toBe('REDACTED');
-    expect(heroNameAt(hero, 1)).toBe('Алексей');
+    expect(heroNameAt(hero, 1)).toBe('REDACTED');
     expect(heroNameAt(hero, 2)).toBe('Алексей');
   });
 
   it('falls back to REDACTED while the true name is not authored', () => {
-    expect(heroNameAt(HERO, 1)).toBe('REDACTED');
+    expect(heroNameAt(HERO, 2)).toBe('REDACTED');
+  });
+});
+
+describe('name revelation aligns with worldLevel 9 «Имя» (T4.1d)', () => {
+  it('reveals the name and REV-1 on the only tier where worldLevel 9 is reachable', () => {
+    const nameTier = HERO.nameRevealedAtTier;
+    expect(nameTier).toBe(2);
+    for (const tier of DIFFICULTY_TIERS) {
+      const reachesName = WORLD_LEVELS.some(
+        (level) => themeForFloor(level.floor, tier.tier).worldLevel === 9,
+      );
+      expect(reachesName).toBe(tier.tier === nameTier);
+    }
+    const rev1 = REVELATIONS.find((rev) => rev.id === 'REV-1');
+    expect(rev1?.revealedAtTier).toBe(nameTier);
+    expect(DIFFICULTY_TIERS[nameTier].revelations).toContain('REV-1');
+  });
+
+  it('grants each tier a revelation the world depth supports', () => {
+    expect(REVELATIONS.find((rev) => rev.id === 'REV-2')?.revealedAtTier).toBe(0);
+    expect(REVELATIONS.find((rev) => rev.id === 'REV-3')?.revealedAtTier).toBe(1);
+    expect(REVELATIONS.find((rev) => rev.id === 'REV-4')?.revealedAtTier).toBe(2);
   });
 });
 

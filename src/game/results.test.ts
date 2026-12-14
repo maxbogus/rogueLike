@@ -53,3 +53,17 @@ describe('buildRunResult / formatRunResult', () => {
     expect(formatRunResult(buildRunResult(state.toJSON(), 'completed'))[0]).toContain('пройден');
   });
 });
+
+describe('results revelations (T4.1d)', () => {
+  it('shows the revelations granted by the cleared tier', () => {
+    const result = buildRunResult(GameState.createNew(3, 2).toJSON(), 'won');
+    const text = formatRunResult(result).join('\n');
+    expect(text).toContain('Имя — Ты вспоминаешь своё имя.');
+    expect(text).toContain('Система — Ты и есть система.');
+  });
+
+  it('shows no revelations on a lost run', () => {
+    const result = buildRunResult(GameState.createNew(3).toJSON(), 'lost');
+    expect(result.revelations).toEqual([]);
+  });
+});

@@ -7,7 +7,12 @@
  */
 
 import { ITEMS } from '../data/items';
-import { FLOORS_PER_DIFFICULTY, floorsForDifficulty } from '../data/story/tiers';
+import {
+  FLOORS_PER_DIFFICULTY,
+  floorsForDifficulty,
+  revelationsForTier,
+} from '../data/story/tiers';
+import type { Revelation } from '../data/story/types';
 import type { Equipment, GameStateData } from './GameState';
 import { maxIntegrityFor } from './progression';
 
@@ -23,6 +28,8 @@ export interface RunResult {
   maxIntegrity: number;
   inventory: string[];
   equipment: Equipment;
+  /** Revelations granted by clearing this run's tier (empty on a loss). */
+  revelations: Revelation[];
 }
 
 /**
@@ -48,6 +55,7 @@ export function buildRunResult(state: GameStateData, outcome: RunOutcome): RunRe
     maxIntegrity: maxIntegrityFor(state),
     inventory: [...state.inventory],
     equipment: { weapon: state.equipment.weapon, armor: state.equipment.armor },
+    revelations: outcome === 'lost' ? [] : revelationsForTier(state.difficulty),
   };
 }
 
@@ -70,7 +78,7 @@ export function formatRunResult(result: RunResult): string[] {
     ? (ITEMS[result.equipment.armor]?.name ?? result.equipment.armor)
     : '—';
 
-  return [
+  const lines = [
     outcomeLine,
     `Сложность: ${result.difficulty + 1} / ${FLOORS_PER_DIFFICULTY.length}`,
     `Этаж: ${result.floor} / ${result.finalFloor}`,
@@ -78,4 +86,8 @@ export function formatRunResult(result: RunResult): string[] {
     `Инвентарь: ${items.length > 0 ? items.join(', ') : '—'}`,
     `Снаряжение: оружие — ${weapon}, броня — ${armor}`,
   ];
+  for (const revelation of result.revelations) {
+    lines.push(`Откровение: ${revelation.title} — ${revelation.text}`);
+  }
+  return lines;
 }
