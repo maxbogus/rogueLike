@@ -1,16 +1,35 @@
 {
   "name": "roguelike",
+  "version": "0.1.0",
+  "private": true,
   "type": "module",
+  "packageManager": "yarn@4.11.0",
   "scripts": {
-    "build": "node build/build.js",
-    "serve": "node build/serve.js"
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "type-check": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
   },
-  "packageManager": "yarn@3.6.1",
   "dependencies": {
-    "esbuild": "^0.18.17",
-    "react": "^18.2.0",
-    "react-dom": "^18.2.0",
-    "react-jss": "^10.10.0",
-    "typescript": "^5.1.6"
+    "phaser": "^3.90.0",
+    "xstate": "^5.33.5"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9",
+    "@types/node": "^25.9.1",
+    "eslint": "^9",
+    "eslint-config-prettier": "^9",
+    "globals": "^15",
+    "prettier": "^3",
+    "typescript": "^5.9.0",
+    "typescript-eslint": "^8",
+    "vite": "^6.0.0",
+    "vitest": "^4.1.7"
   }
 }

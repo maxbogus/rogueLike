@@ -1,3 +1,4 @@
+# Yarn
 .yarn/*
 !.yarn/patches
 !.yarn/plugins
@@ -5,10 +6,11 @@
 !.yarn/sdks
 !.yarn/versions
 
-# Swap the comments on the following lines if you don't wish to use zero-installs
-# Documentation here: https://yarnpkg.com/features/zero-installs
-/.idea
-/dist
+# Dependencies / build
 /node_modules
+/dist
+/coverage
 
-#.pnp.*
+# Editor / OS
+/.idea
+.DS_Store

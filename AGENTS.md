@@ -1,0 +1,45 @@
+# Project Map — rogueLike
+
+## Что это
+
+Roguelike-игра (начиналась как 24h-челлендж): подземелье, монстры, NPC, инвентарь,
+сюжет. Стек и паттерны — от донора `puzzle`.
+
+## Стек
+
+- TypeScript 5 (strict) + Phaser 3.90 + xstate 5
+- Сборка — Vite 6, тесты — Vitest 4 (node env), линт — ESLint 9 + Prettier
+- Пакетный менеджер — Yarn 4 (Corepack, `nodeLinker: node-modules`)
+
+## Структура
+
+```
+src/main.ts              точка входа (Phaser bootstrap)
+src/game/                домен: GameState, SaveManager (без Phaser)
+src/procedural/          SeededRandom, DungeonGenerator
+src/domain/              сущности, фабрики, AI (без Phaser)
+src/data/                конфиги сущностей (ENTITIES), сюжет
+src/machine/             gameFlowMachine (xstate)
+src/scenes/              Phaser-сцены (Menu/Game/Results/Help/Story/Dialogue)
+```
+
+## Команды
+
+```bash
+yarn dev            # Vite dev-сервер
+yarn build          # tsc --noEmit + vite build
+yarn preview        # предпросмотр dist
+yarn type-check     # tsc --noEmit
+yarn test           # vitest run
+yarn lint           # eslint .
+yarn format         # prettier --write .
+yarn format:check   # prettier --check .
+```
+
+## Правила
+
+- Домен (`src/game`, `src/procedural`, `src/domain`, `src/data`) не импортирует Phaser.
+- Задачи и бэклог — в **TaskHub** (проект `roguelike`), не в markdown.
+- Сюжет — арка B (`books/fiction-book` «Скептицизм»): этажи = уровни раскрытия мира,
+  монстры = архетипы `character_types`.
+- В бою слабый отбегает (сравнение `threatScore`); монстры воюют с NPC.
