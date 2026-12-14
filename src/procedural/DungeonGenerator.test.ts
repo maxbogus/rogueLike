@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { Position } from '../domain/entities/Entity';
-import { DungeonGenerator, Tile, themeForFloor, type GeneratedFloor } from './DungeonGenerator';
+import {
+  DungeonGenerator,
+  FINAL_FLOOR,
+  Tile,
+  themeForFloor,
+  type GeneratedFloor,
+} from './DungeonGenerator';
+import { difficultyForFloor } from './difficulty';
 
 function isReachable(floor: GeneratedFloor, from: Position, to: Position): boolean {
   const seen = new Set<string>([`${from.x},${from.y}`]);
@@ -97,5 +104,20 @@ describe('themeForFloor', () => {
   it('attaches the floor theme to the generated floor', () => {
     const floor = DungeonGenerator.generate(5, 4);
     expect(floor.theme).toEqual(themeForFloor(4));
+  });
+});
+
+describe('floor progression', () => {
+  it('exposes the final floor matching the theme count', () => {
+    expect(FINAL_FLOOR).toBe(9);
+  });
+
+  it('drives the room budget from the floor difficulty', () => {
+    const shallow = DungeonGenerator.generate(7, 1);
+    const deep = DungeonGenerator.generate(7, 9);
+    expect(shallow.rooms.length).toBeGreaterThanOrEqual(2);
+    expect(shallow.rooms.length).toBeLessThanOrEqual(difficultyForFloor(1).roomCount);
+    expect(deep.rooms.length).toBeGreaterThanOrEqual(2);
+    expect(deep.rooms.length).toBeLessThanOrEqual(difficultyForFloor(9).roomCount);
   });
 });

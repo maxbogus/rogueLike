@@ -22,6 +22,7 @@ export default class GameScene extends Phaser.Scene {
   private statusText!: Phaser.GameObjects.Text;
   private inventoryText!: Phaser.GameObjects.Text;
   private itemTexts: Phaser.GameObjects.Text[] = [];
+  private mapGraphics!: Phaser.GameObjects.Graphics;
   private fogGraphics!: Phaser.GameObjects.Graphics;
 
   constructor() {
@@ -38,6 +39,7 @@ export default class GameScene extends Phaser.Scene {
     flow.send({ type: 'START', gameState: this.state });
     this.sendFlow = (event) => flow.send(event);
 
+    this.mapGraphics = this.add.graphics();
     this.drawMap();
     this.renderItems();
     this.fogGraphics = this.add.graphics();
@@ -63,11 +65,11 @@ export default class GameScene extends Phaser.Scene {
 
   private drawMap(): void {
     const map = this.state.currentMap;
-    const graphics = this.add.graphics();
+    this.mapGraphics.clear();
     for (let y = 0; y < map.height; y++) {
       for (let x = 0; x < map.width; x++) {
-        graphics.fillStyle(TILE_COLORS[map.tiles[y][x]], 1);
-        graphics.fillRect(x * TILE_SIZE, y * TILE_SIZE, TILE_SIZE, TILE_SIZE);
+        this.mapGraphics.fillStyle(TILE_COLORS[map.tiles[y][x]], 1);
+        this.mapGraphics.fillRect(x * TILE_SIZE, y * TILE_SIZE, TILE_SIZE, TILE_SIZE);
       }
     }
   }
@@ -112,6 +114,10 @@ export default class GameScene extends Phaser.Scene {
 
   private spawnPlayer(): void {
     const pos = this.state.position;
+    if (this.player) {
+      this.player.setPosition(pos.x * TILE_SIZE + TILE_SIZE / 2, pos.y * TILE_SIZE + TILE_SIZE / 2);
+      return;
+    }
     this.player = this.add
       .text(pos.x * TILE_SIZE + TILE_SIZE / 2, pos.y * TILE_SIZE + TILE_SIZE / 2, '@', {
         fontSize: '14px',
@@ -122,8 +128,9 @@ export default class GameScene extends Phaser.Scene {
 
   private renderHud(): void {
     const equipped = this.state.equipment;
+    const theme = this.state.currentMap.theme;
     this.statusText.setText(
-      `integrity ${this.state.integrity}/${this.state.maxIntegrity}  atk ${this.state.attack}  def ${this.state.defence}  weapon ${equipped.weapon ?? '-'}  armor ${equipped.armor ?? '-'}`,
+      `этаж ${this.state.floor} — ${theme.name}  integrity ${this.state.integrity}/${this.state.maxIntegrity}  atk ${this.state.attack}  def ${this.state.defence}  weapon ${equipped.weapon ?? '-'}  armor ${equipped.armor ?? '-'}`,
     );
     const items = this.state.inventory
       .map((id, index) => `${index + 1}:${ITEMS[id]?.name ?? id}`)
@@ -179,9 +186,21 @@ export default class GameScene extends Phaser.Scene {
     }
   }
 
-  /** Exit (stairs) sends WIN to the game-flow machine and opens results. */
+  /**
+   * Stairs either descend to the next floor (redrawing map, fog and HUD) or,
+   * on the final floor, finish the run through the game-flow machine.
+   */
   private onExit(): void {
-    this.sendFlow?.({ type: 'WIN' });
-    this.scene.start('ResultsScene');
+    if (this.state.isFinalFloor()) {
+      this.sendFlow?.({ type: 'WIN' });
+      this.scene.start('ResultsScene');
+      return;
+    }
+    this.state.descend();
+    this.drawMap();
+    this.renderItems();
+    this.renderFog();
+    this.spawnPlayer();
+    this.renderHud();
   }
 }

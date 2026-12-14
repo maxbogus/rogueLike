@@ -1,4 +1,5 @@
 import type { Position } from '../domain/entities/Entity';
+import { difficultyForFloor } from './difficulty';
 import { SeededRandom } from './random';
 
 export enum Tile {
@@ -38,7 +39,6 @@ export interface DungeonOptions {
 
 const DEFAULT_WIDTH = 48;
 const DEFAULT_HEIGHT = 28;
-const DEFAULT_ROOMS = 7;
 const MIN_ROOM = 4;
 const MAX_ROOM = 8;
 const ROOM_ATTEMPTS = 80;
@@ -61,6 +61,9 @@ export function themeForFloor(floor: number): DungeonTheme {
   const def = THEMES[index];
   return { floor, worldLevel: def.worldLevel, name: def.name };
 }
+
+/** Final floor of the run (matches the world-revelation themes / world-bible). */
+export const FINAL_FLOOR = THEMES.length;
 
 function createGrid(width: number, height: number): Tile[][] {
   return Array.from({ length: height }, () => Array.from({ length: width }, () => Tile.Wall));
@@ -139,7 +142,7 @@ export class DungeonGenerator {
   static generate(seed: number, floor: number, options: DungeonOptions = {}): GeneratedFloor {
     const width = options.width ?? DEFAULT_WIDTH;
     const height = options.height ?? DEFAULT_HEIGHT;
-    const targetRooms = options.rooms ?? DEFAULT_ROOMS;
+    const targetRooms = options.rooms ?? difficultyForFloor(floor).roomCount;
     const rng = new SeededRandom(seed + floor * 7919);
     const tiles = createGrid(width, height);
     const rooms = placeRooms(rng, width, height, targetRooms);

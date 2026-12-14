@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PLAYER } from '../data/entities';
-import { Tile } from '../procedural/DungeonGenerator';
+import { FINAL_FLOOR, Tile } from '../procedural/DungeonGenerator';
 import { DEFAULT_ENERGY, GameState } from './GameState';
 
 describe('GameState.createNew', () => {
@@ -79,6 +79,33 @@ describe('GameState.descend', () => {
     expect(state.floor).toBe(2);
     expect(state.currentMap.theme.floor).toBe(2);
     expect(state.position).toEqual(state.currentMap.start);
+  });
+
+  it('applies the next floor theme and persists floor in the save', () => {
+    const state = GameState.createNew(1);
+    expect(state.currentMap.theme.name).toBe('Поток');
+
+    state.descend();
+
+    expect(state.floor).toBe(2);
+    expect(state.currentMap.theme.name).toBe('Первая точка опоры');
+    const restored = GameState.fromSave(state.toJSON());
+    expect(restored.floor).toBe(2);
+    expect(restored.currentMap.theme.floor).toBe(2);
+  });
+});
+
+describe('GameState.isFinalFloor', () => {
+  it('is false before the last floor and true on the last floor', () => {
+    const state = GameState.createNew(1);
+    expect(state.isFinalFloor()).toBe(false);
+
+    for (let i = 1; i < FINAL_FLOOR; i++) {
+      state.descend();
+    }
+
+    expect(state.floor).toBe(FINAL_FLOOR);
+    expect(state.isFinalFloor()).toBe(true);
   });
 });
 

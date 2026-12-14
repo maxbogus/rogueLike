@@ -2,7 +2,7 @@ import { PLAYER } from '../data/entities';
 import { ITEMS } from '../data/items';
 import type { Position } from '../domain/entities/Entity';
 import { visibleCells, visionRadius } from '../domain/map/fog';
-import { DungeonGenerator, type GeneratedFloor } from '../procedural/DungeonGenerator';
+import { DungeonGenerator, FINAL_FLOOR, type GeneratedFloor } from '../procedural/DungeonGenerator';
 
 export const SAVE_VERSION = 3;
 export const DEFAULT_ENERGY = 100;
@@ -295,5 +295,10 @@ export class GameState {
     this.data.position = { ...this.data.currentMap.start };
     this.data.explored = [];
     this.revealAround(this.data.position, visionRadius(this.data.awareness));
+  }
+
+  /** True on the last floor of the run (its stairs finish the game). */
+  isFinalFloor(): boolean {
+    return this.data.floor >= FINAL_FLOOR;
   }
 }
