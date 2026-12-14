@@ -679,6 +679,7 @@ function combatState(
     ...base.toJSON(),
     currentMap: flatFloor(base),
     position: hero,
+    floorItems: [],
     actors: actors.map((actor) => ({
       id: actor.id,
       hp: actor.hp ?? ENTITIES[actor.id].stats.hp,
@@ -811,5 +812,49 @@ describe('GameState actor tick', () => {
     };
 
     expect(build()).toEqual(build());
+  });
+});
+
+describe('GameState loot drops', () => {
+  const escalatorLoot = ['dagger', 'sword'];
+
+  it('drops an item from the loot table on the cell of a killed monster', () => {
+    const state = combatState({ x: 2, y: 2 }, [
+      { id: 'escalator', hp: 1, position: { x: 3, y: 2 } },
+    ]);
+
+    const result = state.tryAttack(1, 0);
+
+    expect(result?.killed).toBe(true);
+    const drop = state.floorItems.find((item) => item.position.x === 3 && item.position.y === 2);
+    expect(drop).toBeDefined();
+    expect(escalatorLoot).toContain(drop?.itemId);
+  });
+
+  it('rolls the same drop for the same kill', () => {
+    const build = (): string | undefined => {
+      const state = combatState({ x: 2, y: 2 }, [
+        { id: 'escalator', hp: 1, position: { x: 3, y: 2 } },
+      ]);
+      state.tryAttack(1, 0);
+      return state.floorItems.find((item) => item.position.x === 3 && item.position.y === 2)
+        ?.itemId;
+    };
+
+    expect(build()).toBe(build());
+  });
+
+  it('drops loot when a monster dies during the actor tick (killed by an NPC)', () => {
+    const state = combatState({ x: 0, y: 0 }, [
+      { id: 'escalator', hp: 1, position: { x: 5, y: 5 } },
+      { id: 'strong_fonter', hp: 10, position: { x: 6, y: 5 } },
+    ]);
+
+    state.move(0, 1);
+
+    expect(state.actors.some((actor) => actor.id === 'escalator')).toBe(false);
+    const drop = state.floorItems.find((item) => item.position.x === 5 && item.position.y === 5);
+    expect(drop).toBeDefined();
+    expect(escalatorLoot).toContain(drop?.itemId);
   });
 });

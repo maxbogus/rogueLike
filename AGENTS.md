@@ -51,3 +51,5 @@ yarn format:check   # prettier --check .
 - Бой с игроком: движение в монстра — удар (`GameState.tryAttack`), после каждого хода —
   AI-тик акторов (`tickActors`): монстры/NPC действуют через `AIBrain` (игрок — враждебная
   цель, монстры бьют и игрока, и NPC); занятые клетки не перекрываются.
+- Дроп: гибель монстра детерминированно роняет предмет из его `loot` (клетка гибели,
+  `floorItems`); бросок — `rollLoot` в `src/procedural/loot.ts` от seed+floor+turn+actor.

@@ -339,6 +339,7 @@ export default class GameScene extends Phaser.Scene {
     this.state.revealAround(pos, visionRadius(this.state.awareness));
     this.renderFog();
     this.player?.setPosition(pos.x * TILE_SIZE + TILE_SIZE / 2, pos.y * TILE_SIZE + TILE_SIZE / 2);
+    this.renderItems();
     this.renderActors();
     this.renderHud();
     return true;

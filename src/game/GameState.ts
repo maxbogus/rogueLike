@@ -10,6 +10,7 @@ import { EntityFactory } from '../domain/entities/EntityFactory';
 import { visibleCells, visionRadius } from '../domain/map/fog';
 import { DungeonGenerator, type GeneratedFloor } from '../procedural/DungeonGenerator';
 import { SeededRandom } from '../procedural/random';
+import { rollLoot } from '../procedural/loot';
 import {
   monsterArrivalTurn,
   spawnArrivingMonster,
@@ -467,6 +468,7 @@ export class GameState {
       position: { ...actor.position },
     };
     if (killed) {
+      this.dropLoot(actor);
       this.data.actors.splice(index, 1);
     }
     this.tickActors();
@@ -516,13 +518,35 @@ export class GameState {
     }
 
     this.data.integrity = Math.max(0, player.stats.hp);
-    this.data.actors = this.data.actors
-      .map((actor, index) => ({
+    const survivors: FloorActor[] = [];
+    this.data.actors.forEach((actor, index) => {
+      const next: FloorActor = {
         ...actor,
         position: { ...entities[index].position },
         hp: entities[index].stats.hp,
-      }))
-      .filter((actor) => actor.hp > 0);
+      };
+      if (next.hp > 0) {
+        survivors.push(next);
+      } else {
+        this.dropLoot(next);
+      }
+    });
+    this.data.actors = survivors;
+  }
+
+  /** Roll a dead actor's loot table and drop the item on its cell (T4.6). */
+  private dropLoot(actor: FloorActor): string | null {
+    const itemId = rollLoot(ENTITIES[actor.id]?.loot, {
+      seed: this.data.seed,
+      floor: this.data.floor,
+      turn: this.data.turnsOnFloor,
+      position: actor.position,
+      id: actor.id,
+    });
+    if (itemId) {
+      this.placeItem(itemId, actor.position);
+    }
+    return itemId;
   }
 
   /** Keep an actor out of cells already taken (hero or another actor). */

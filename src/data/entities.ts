@@ -173,6 +173,12 @@ export const ENTITIES: Record<string, EntityConfig> = {
     faction: 'monster',
     relations: { player: 'hostile', npc: 'hostile' },
     spawn: { minFloor: 3, weight: 3, count: 1 },
+    loot: {
+      drops: [
+        { itemId: 'dagger', weight: 2 },
+        { itemId: 'sword', weight: 1 },
+      ],
+    },
     tags: ['archetype', 'destabilizing'],
   },
   appropriator: {
@@ -187,6 +193,12 @@ export const ENTITIES: Record<string, EntityConfig> = {
     faction: 'monster',
     relations: { player: 'hostile', npc: 'hostile' },
     spawn: { minFloor: 3, weight: 2, count: 1 },
+    loot: {
+      drops: [
+        { itemId: 'echo_shard', weight: 2 },
+        { itemId: 'potion', weight: 1 },
+      ],
+    },
     tags: ['archetype', 'thief'],
   },
   skeptic: {
@@ -201,6 +213,12 @@ export const ENTITIES: Record<string, EntityConfig> = {
     faction: 'monster',
     relations: { player: 'hostile' },
     spawn: { minFloor: 4, weight: 1, count: 1 },
+    loot: {
+      drops: [
+        { itemId: 'potion', weight: 3 },
+        { itemId: 'armor', weight: 1 },
+      ],
+    },
     tags: ['archetype', 'isolated_fon'],
   },
   zen_master: {
