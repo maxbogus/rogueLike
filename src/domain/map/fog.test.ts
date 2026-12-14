@@ -57,3 +57,29 @@ describe('computeFog / fogStateAt', () => {
     expect(fog[0][0]).toBe('hidden');
   });
 });
+
+describe('line-of-sight', () => {
+  it('sees the wall face but not the floor behind it', () => {
+    const map = grid(9, 3);
+    map.tiles[1][4] = Tile.Wall;
+    const cells = new Set(visibleCells(map, { x: 1, y: 1 }, 6));
+    expect(cells.has('4,1')).toBe(true);
+    expect(cells.has('5,1')).toBe(false);
+    expect(cells.has('6,1')).toBe(false);
+  });
+
+  it('keeps clear cells at the same distance visible', () => {
+    const map = grid(9, 9);
+    map.tiles[1][4] = Tile.Wall;
+    const cells = new Set(visibleCells(map, { x: 4, y: 4 }, 6));
+    expect(cells.has('4,1')).toBe(true);
+    expect(cells.has('4,2')).toBe(true);
+  });
+
+  it('marks a cell behind a wall hidden even within the radius', () => {
+    const map = grid(9, 3);
+    map.tiles[1][4] = Tile.Wall;
+    expect(fogStateAt(map, { x: 1, y: 1 }, 6, new Set(), 4, 1)).toBe('visible');
+    expect(fogStateAt(map, { x: 1, y: 1 }, 6, new Set(), 6, 1)).toBe('hidden');
+  });
+});

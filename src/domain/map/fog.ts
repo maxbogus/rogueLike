@@ -1,8 +1,8 @@
-import type { GeneratedFloor } from '../../procedural/DungeonGenerator';
+import { Tile, type GeneratedFloor } from '../../procedural/DungeonGenerator';
 import type { Position } from '../entities/Entity';
 
 /** Minimum sight radius even before the hero gains any awareness. */
-export const FOG_BASE_RADIUS = 2;
+export const FOG_BASE_RADIUS = 6;
 
 export type FogState = 'hidden' | 'explored' | 'visible';
 
@@ -16,7 +16,54 @@ export function cellKey(x: number, y: number): string {
   return `${x},${y}`;
 }
 
-/** Cells within a Euclidean radius of `origin`, clamped to the map bounds. */
+/** Walls block sight; floor and stairs are transparent. */
+function blocksSight(tile: Tile): boolean {
+  return tile === Tile.Wall;
+}
+
+/** Bresenham line from (x0, y0) to (x1, y1), endpoints inclusive. */
+function lineCells(x0: number, y0: number, x1: number, y1: number): Position[] {
+  const cells: Position[] = [];
+  const dx = Math.abs(x1 - x0);
+  const dy = Math.abs(y1 - y0);
+  const sx = x0 < x1 ? 1 : -1;
+  const sy = y0 < y1 ? 1 : -1;
+  let err = dx - dy;
+  let x = x0;
+  let y = y0;
+  for (;;) {
+    cells.push({ x, y });
+    if (x === x1 && y === y1) {
+      break;
+    }
+    const e2 = 2 * err;
+    if (e2 > -dy) {
+      err -= dy;
+      x += sx;
+    }
+    if (e2 < dx) {
+      err += dx;
+      y += sy;
+    }
+  }
+  return cells;
+}
+
+/**
+ * True when no wall sits strictly between `from` and `to`.
+ * The target cell itself is always visible (a wall is seen by its face).
+ */
+export function hasLineOfSight(map: GeneratedFloor, from: Position, to: Position): boolean {
+  const line = lineCells(from.x, from.y, to.x, to.y);
+  for (let i = 1; i < line.length - 1; i++) {
+    if (blocksSight(map.tiles[line[i].y][line[i].x])) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/** Cells within a Euclidean radius of `origin` and in line of sight. */
 export function visibleCells(map: GeneratedFloor, origin: Position, radius: number): string[] {
   const cells: string[] = [];
   const minX = Math.max(0, origin.x - radius);
@@ -27,7 +74,7 @@ export function visibleCells(map: GeneratedFloor, origin: Position, radius: numb
     for (let x = minX; x <= maxX; x++) {
       const dx = x - origin.x;
       const dy = y - origin.y;
-      if (dx * dx + dy * dy <= radius * radius) {
+      if (dx * dx + dy * dy <= radius * radius && hasLineOfSight(map, origin, { x, y })) {
         cells.push(cellKey(x, y));
       }
     }
@@ -35,7 +82,7 @@ export function visibleCells(map: GeneratedFloor, origin: Position, radius: numb
   return cells;
 }
 
-/** Fog state of one cell: visible (in radius) > explored (remembered) > hidden. */
+/** Fog state of one cell: visible (in radius + line of sight) > explored > hidden. */
 export function fogStateAt(
   map: GeneratedFloor,
   origin: Position,
@@ -49,7 +96,7 @@ export function fogStateAt(
   }
   const dx = x - origin.x;
   const dy = y - origin.y;
-  if (dx * dx + dy * dy <= radius * radius) {
+  if (dx * dx + dy * dy <= radius * radius && hasLineOfSight(map, origin, { x, y })) {
     return 'visible';
   }
   return explored.has(cellKey(x, y)) ? 'explored' : 'hidden';

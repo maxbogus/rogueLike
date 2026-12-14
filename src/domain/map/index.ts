@@ -4,6 +4,7 @@ export {
   computeFog,
   FOG_BASE_RADIUS,
   fogStateAt,
+  hasLineOfSight,
   visionRadius,
   visibleCells,
   type FogState,
