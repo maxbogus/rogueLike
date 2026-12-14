@@ -130,7 +130,7 @@ export default class GameScene extends Phaser.Scene {
     const equipped = this.state.equipment;
     const theme = this.state.currentMap.theme;
     this.statusText.setText(
-      `этаж ${this.state.floor} — ${theme.name}  integrity ${this.state.integrity}/${this.state.maxIntegrity}  atk ${this.state.attack}  def ${this.state.defence}  weapon ${equipped.weapon ?? '-'}  armor ${equipped.armor ?? '-'}`,
+      `этаж ${this.state.floor} — ${theme.name}  integrity ${this.state.integrity}/${this.state.maxIntegrity}  energy ${this.state.energy}  vis ${this.state.visibility}  atk ${this.state.attack}  def ${this.state.defence}  weapon ${equipped.weapon ?? '-'}  armor ${equipped.armor ?? '-'}`,
     );
     const items = this.state.inventory
       .map((id, index) => `${index + 1}:${ITEMS[id]?.name ?? id}`)
@@ -162,8 +162,10 @@ export default class GameScene extends Phaser.Scene {
     if (!itemId) {
       return;
     }
+    const config = ITEMS[itemId];
+    const isHealingArtifact = config?.kind === 'artifact' && (config.effect.heal ?? 0) > 0;
     const changed =
-      ITEMS[itemId]?.kind === 'consumable'
+      config?.kind === 'consumable' || isHealingArtifact
         ? this.state.useItem(itemId)
         : this.state.equipItem(itemId);
     if (changed) {
@@ -177,10 +179,12 @@ export default class GameScene extends Phaser.Scene {
       return;
     }
     this.state.move(dx, dy);
+    this.state.applyArtifactCosts();
     const pos = this.state.position;
     this.state.revealAround(pos, visionRadius(this.state.awareness));
     this.renderFog();
     this.player.setPosition(pos.x * TILE_SIZE + TILE_SIZE / 2, pos.y * TILE_SIZE + TILE_SIZE / 2);
+    this.renderHud();
     if (isExit(map, pos)) {
       this.onExit();
     }

@@ -253,3 +253,50 @@ describe('GameState fog of war', () => {
     expect(restored.explored).toEqual(state.explored);
   });
 });
+
+describe('GameState item effects', () => {
+  it('uses a memory fragment (heal artifact) to restore integrity', () => {
+    const state = GameState.createNew(1);
+    state.takeDamage(6);
+    expect(state.inventory).toContain('memory_fragment');
+    expect(state.useItem('memory_fragment')).toBe(true);
+    expect(state.integrity).toBe(PLAYER.stats.hp - 1);
+    expect(state.inventory).not.toContain('memory_fragment');
+  });
+
+  it('applies integrity_drain, energy_drain and visibility from an owned artifact', () => {
+    const state = GameState.createNew(1);
+    expect(state.visibility).toBe('normal');
+
+    state.addToInventory('echo_shard');
+    expect(state.visibility).toBe('low');
+
+    const integrityBefore = state.integrity;
+    const energyBefore = state.energy;
+    state.applyArtifactCosts();
+    expect(state.integrity).toBe(integrityBefore - 1);
+    expect(state.energy).toBe(energyBefore - 2);
+  });
+
+  it('does not apply costs for items that are not artifacts', () => {
+    const state = GameState.createNew(1);
+    state.addToInventory('sword');
+    state.addToInventory('potion');
+    const integrityBefore = state.integrity;
+    const energyBefore = state.energy;
+    state.applyArtifactCosts();
+    expect(state.integrity).toBe(integrityBefore);
+    expect(state.energy).toBe(energyBefore);
+  });
+
+  it('clamps artifact drains at zero', () => {
+    const state = GameState.createNew(1);
+    state.addToInventory('echo_shard');
+    state.takeDamage(999);
+    for (let i = 0; i < 100; i++) {
+      state.applyArtifactCosts();
+    }
+    expect(state.integrity).toBe(0);
+    expect(state.energy).toBe(0);
+  });
+});

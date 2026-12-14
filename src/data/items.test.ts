@@ -23,6 +23,15 @@ describe('ITEMS registry', () => {
     expect(ITEMS.armor.kind).toBe('armor');
     expect(ITEMS.armor.effect.defenceBonus).toBeGreaterThan(0);
   });
+
+  it('makes memory fragments heal and exposes a costed artifact', () => {
+    expect(ITEMS.memory_fragment.kind).toBe('artifact');
+    expect(ITEMS.memory_fragment.effect.heal).toBeGreaterThan(0);
+    expect(ITEMS.echo_shard.kind).toBe('artifact');
+    expect(ITEMS.echo_shard.cost?.integrity_drain).toBeGreaterThan(0);
+    expect(ITEMS.echo_shard.cost?.energy_drain).toBeGreaterThan(0);
+    expect(ITEMS.echo_shard.cost?.visibility).toBe('low');
+  });
 });
 
 describe('validateItems', () => {
@@ -33,5 +42,23 @@ describe('validateItems', () => {
     expect(result.ok).toBe(false);
     expect(text).toContain('must match its key');
     expect(text).toContain('invalid kind');
+  });
+
+  it('rejects an invalid visibility and a negative artifact drain', () => {
+    const badVisibility = {
+      ...ITEMS.echo_shard,
+      cost: { ...ITEMS.echo_shard.cost, visibility: 'blink' },
+    } as unknown as ItemConfig;
+    expect(validateItems({ echo_shard: badVisibility }).errors.join('|')).toContain(
+      'invalid visibility',
+    );
+
+    const badDrain = {
+      ...ITEMS.echo_shard,
+      cost: { ...ITEMS.echo_shard.cost, integrity_drain: -1 },
+    } as unknown as ItemConfig;
+    expect(validateItems({ echo_shard: badDrain }).errors.join('|')).toContain(
+      'integrity_drain must not be negative',
+    );
   });
 });

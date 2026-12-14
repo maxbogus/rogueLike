@@ -4,6 +4,8 @@
  * Domain rule: no Phaser imports (tested in the node environment).
  */
 
+import type { ArtifactCost } from './story/types';
+
 export type ItemKind = 'consumable' | 'weapon' | 'armor' | 'artifact';
 
 export interface ItemEffect {
@@ -22,6 +24,8 @@ export interface ItemConfig {
   color: string;
   kind: ItemKind;
   effect: ItemEffect;
+  /** Passive cost of ownership for artifacts (integrity_drain / energy_drain / visibility). */
+  cost?: ArtifactCost;
   description?: string;
 }
 
@@ -32,8 +36,19 @@ export const ITEMS: Record<string, ItemConfig> = {
     glyph: '*',
     color: '#c792ea',
     kind: 'artifact',
+    effect: { heal: 5 },
+    cost: {},
+    description: 'Осколок веры; восстанавливает 5 целостности.',
+  },
+  echo_shard: {
+    id: 'echo_shard',
+    name: 'Осколок эха',
+    glyph: '~',
+    color: '#b39ddb',
+    kind: 'artifact',
     effect: {},
-    description: 'Осколок веры; сюжетный предмет.',
+    cost: { integrity_drain: 1, energy_drain: 2, visibility: 'low' },
+    description: 'Затвердевшая вера: давит на владельца — целостность, энергия, видимость.',
   },
   potion: {
     id: 'potion',
@@ -80,6 +95,13 @@ export const VALID_ITEM_KINDS: ReadonlySet<ItemKind> = new Set<ItemKind>([
   'artifact',
 ]);
 
+export type Visibility = 'low' | 'normal' | 'high';
+export const VALID_VISIBILITY: ReadonlySet<Visibility> = new Set<Visibility>([
+  'low',
+  'normal',
+  'high',
+]);
+
 export interface ValidationResult {
   ok: boolean;
   errors: string[];
@@ -101,6 +123,17 @@ export function validateItems(registry: Record<string, ItemConfig> = ITEMS): Val
     }
     if (cfg.kind === 'armor' && !(cfg.effect.defenceBonus && cfg.effect.defenceBonus > 0)) {
       errors.push(`${key}: armor needs a positive defenceBonus`);
+    }
+    if (cfg.kind === 'artifact' && cfg.cost) {
+      if (cfg.cost.integrity_drain !== undefined && cfg.cost.integrity_drain < 0) {
+        errors.push(`${key}: integrity_drain must not be negative`);
+      }
+      if (cfg.cost.energy_drain !== undefined && cfg.cost.energy_drain < 0) {
+        errors.push(`${key}: energy_drain must not be negative`);
+      }
+      if (cfg.cost.visibility !== undefined && !VALID_VISIBILITY.has(cfg.cost.visibility)) {
+        errors.push(`${key}: invalid visibility '${cfg.cost.visibility}'`);
+      }
     }
   }
   return { ok: errors.length === 0, errors };

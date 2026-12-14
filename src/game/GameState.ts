@@ -1,5 +1,5 @@
 import { PLAYER } from '../data/entities';
-import { ITEMS } from '../data/items';
+import { ITEMS, type Visibility } from '../data/items';
 import type { Position } from '../domain/entities/Entity';
 import { visibleCells, visionRadius } from '../domain/map/fog';
 import { DungeonGenerator, FINAL_FLOOR, type GeneratedFloor } from '../procedural/DungeonGenerator';
@@ -129,6 +129,10 @@ export class GameState {
     return this.data.integrity;
   }
 
+  get energy(): number {
+    return this.data.energy;
+  }
+
   get floor(): number {
     return this.data.floor;
   }
@@ -171,6 +175,24 @@ export class GameState {
 
   get defence(): number {
     return PLAYER.stats.defence + this.equipmentBonus('defenceBonus');
+  }
+
+  /**
+   * Visibility of the hero to the world, derived from owned artifact costs.
+   * `low` (isolation) dominates `high`; `normal` is the default.
+   */
+  get visibility(): Visibility {
+    let result: Visibility = 'normal';
+    for (const itemId of this.data.inventory) {
+      const visibility = ITEMS[itemId]?.cost?.visibility;
+      if (visibility === 'low') {
+        return 'low';
+      }
+      if (visibility === 'high') {
+        result = 'high';
+      }
+    }
+    return result;
   }
 
   private equipmentBonus(field: 'attackBonus' | 'defenceBonus'): number {
@@ -231,18 +253,38 @@ export class GameState {
     return picked.itemId;
   }
 
-  /** Use a consumable from the inventory: consume it and apply its effect. */
+  /** Use a consumable or a heal-bearing artifact: consume it and restore integrity. */
   useItem(itemId: string): boolean {
     const config = ITEMS[itemId];
-    if (!config || config.kind !== 'consumable' || !this.hasItem(itemId)) {
+    if (!config || !this.hasItem(itemId)) {
+      return false;
+    }
+    const heal = config.effect.heal ?? 0;
+    const usable = config.kind === 'consumable' || (config.kind === 'artifact' && heal > 0);
+    if (!usable) {
       return false;
     }
     this.removeOne(itemId);
-    const heal = config.effect.heal ?? 0;
     if (heal > 0) {
       this.data.integrity = Math.min(this.maxIntegrity, this.data.integrity + heal);
     }
     return true;
+  }
+
+  /** Apply the passive cost of every owned artifact (one turn tick). */
+  applyArtifactCosts(): void {
+    for (const itemId of this.data.inventory) {
+      const cost = ITEMS[itemId]?.cost;
+      if (!cost) {
+        continue;
+      }
+      if (cost.integrity_drain && cost.integrity_drain > 0) {
+        this.takeDamage(cost.integrity_drain);
+      }
+      if (cost.energy_drain && cost.energy_drain > 0) {
+        this.data.energy = Math.max(0, this.data.energy - cost.energy_drain);
+      }
+    }
   }
 
   /** Equip a weapon or armor from the inventory; any previous item returns to the bag. */
