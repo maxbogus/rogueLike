@@ -24,6 +24,7 @@ function flatMap(width = 6, height = 4, walls: Position[] = []): GeneratedFloor 
     start: at(1, 1),
     stairs: at(width - 2, height - 2),
     theme: { floor: 1, worldLevel: 0, name: 'test' },
+    kind: 'wild',
   };
 }
 

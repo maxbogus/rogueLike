@@ -3,7 +3,16 @@ import { ENTITIES } from '../data/entities';
 import { ITEMS } from '../data/items';
 import { difficultyForFloor } from './difficulty';
 import { DungeonGenerator, Tile } from './DungeonGenerator';
-import { spawnFloorActors, spawnFloorItems } from './spawn';
+import {
+  MAX_ARRIVAL_TURN,
+  MIN_ARRIVAL_TURN,
+  monsterArrivalTurn,
+  spawnArrivingMonster,
+  spawnFloorActors,
+  spawnFloorItems,
+  spawnFloorMonsters,
+  spawnFloorResidents,
+} from './spawn';
 
 function mapFor(seed: number, floor: number) {
   return DungeonGenerator.generate(seed, floor);
@@ -81,5 +90,81 @@ describe('spawnFloorItems', () => {
       expect(map.tiles[entry.position.y][entry.position.x]).toBe(Tile.Floor);
       expect(entry.position).not.toEqual(map.start);
     }
+  });
+});
+
+describe('floor-kind actor spawns', () => {
+  it('spawnFloorMonsters only yields monsters', () => {
+    const map = mapFor(3, 5);
+    const spawns = spawnFloorMonsters({ map, seed: 3, floor: 5 });
+    expect(spawns.length).toBeGreaterThan(0);
+    for (const spawn of spawns) {
+      expect(ENTITIES[spawn.id].kind).toBe('monster');
+    }
+  });
+
+  it('spawnFloorResidents only yields NPCs', () => {
+    const map = mapFor(3, 5);
+    const spawns = spawnFloorResidents({ map, seed: 3, floor: 5 });
+    expect(spawns.length).toBeGreaterThan(0);
+    for (const spawn of spawns) {
+      expect(ENTITIES[spawn.id].kind).toBe('npc');
+    }
+  });
+});
+
+describe('monster arrival on inhabited floors', () => {
+  it('is deterministic and within the 20..39 turn window', () => {
+    const turn = monsterArrivalTurn(7, 2);
+    expect(monsterArrivalTurn(7, 2)).toBe(turn);
+    expect(turn).toBeGreaterThanOrEqual(MIN_ARRIVAL_TURN);
+    expect(turn).toBeLessThanOrEqual(MAX_ARRIVAL_TURN);
+  });
+
+  it('spawns a monster on a free walkable cell', () => {
+    const map = mapFor(9, 5);
+    const arrival = spawnArrivingMonster({
+      map,
+      seed: 9,
+      floor: 5,
+      turn: 30,
+      occupied: [map.start],
+    });
+    expect(arrival).not.toBeNull();
+    expect(ENTITIES[arrival!.id].kind).toBe('monster');
+    expect(map.tiles[arrival!.position.y][arrival!.position.x]).toBe(Tile.Floor);
+    expect(arrival!.position).not.toEqual(map.start);
+  });
+
+  it('is deterministic for the same seed, floor and turn', () => {
+    const map = mapFor(9, 5);
+    const a = spawnArrivingMonster({ map, seed: 9, floor: 5, turn: 33 });
+    const b = spawnArrivingMonster({ map, seed: 9, floor: 5, turn: 33 });
+    expect(a).toEqual(b);
+  });
+
+  it('avoids occupied cells', () => {
+    const map = mapFor(9, 5);
+    const floorCells: { x: number; y: number }[] = [];
+    for (let y = 0; y < map.height; y++) {
+      for (let x = 0; x < map.width; x++) {
+        if (map.tiles[y][x] === Tile.Floor) {
+          floorCells.push({ x, y });
+        }
+      }
+    }
+    const freeCell = floorCells.find(
+      (cell) => !(cell.x === map.start.x && cell.y === map.start.y),
+    )!;
+    const occupied = floorCells.filter((cell) => cell !== freeCell);
+    occupied.push(map.start);
+    const arrival = spawnArrivingMonster({
+      map,
+      seed: 9,
+      floor: 5,
+      turn: 30,
+      occupied,
+    });
+    expect(arrival?.position).toEqual(freeCell);
   });
 });

@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { hexToNumber } from '../data/contrast';
-import { PLAYER } from '../data/entities';
+import { ENTITIES, PLAYER } from '../data/entities';
 import { ITEMS } from '../data/items';
 import { PALETTE, TILE_COLORS, TILE_GLYPHS } from '../data/palette';
 import { TRAPS } from '../data/traps';
@@ -26,8 +26,10 @@ export default class GameScene extends Phaser.Scene {
   private saveManager?: SaveManager;
   private statusText!: Phaser.GameObjects.Text;
   private inventoryText!: Phaser.GameObjects.Text;
+  private messageText!: Phaser.GameObjects.Text;
   private itemTexts: Phaser.GameObjects.Text[] = [];
   private trapTexts: Phaser.GameObjects.Text[] = [];
+  private actorTexts: Phaser.GameObjects.Text[] = [];
   private stairsText?: Phaser.GameObjects.Text;
   private mapGraphics!: Phaser.GameObjects.Graphics;
   private fogGraphics!: Phaser.GameObjects.Graphics;
@@ -41,6 +43,7 @@ export default class GameScene extends Phaser.Scene {
     this.player = undefined;
     this.itemTexts = [];
     this.trapTexts = [];
+    this.actorTexts = [];
     this.stairsText = undefined;
   }
 
@@ -52,7 +55,9 @@ export default class GameScene extends Phaser.Scene {
     this.drawMap();
     this.renderItems();
     this.renderTraps();
+    this.renderActors();
     this.fogGraphics = this.add.graphics();
+    this.fogGraphics.setDepth(10);
     this.renderFog();
     this.spawnPlayer();
 
@@ -64,6 +69,11 @@ export default class GameScene extends Phaser.Scene {
     this.inventoryText = this.add.text(8, hudY + 16, '', {
       fontSize: '12px',
       color: PALETTE.ui.text,
+      wordWrap: { width: 780 },
+    });
+    this.messageText = this.add.text(8, hudY + 40, '', {
+      fontSize: '12px',
+      color: PALETTE.ui.accent,
       wordWrap: { width: 780 },
     });
     this.renderHud();
@@ -142,6 +152,28 @@ export default class GameScene extends Phaser.Scene {
       });
   }
 
+  private renderActors(): void {
+    for (const text of this.actorTexts) {
+      text.destroy();
+    }
+    this.actorTexts = this.state.actors
+      .filter((actor) => actor.hp > 0)
+      .map((actor) => {
+        const config = ENTITIES[actor.id];
+        return this.add
+          .text(
+            actor.position.x * TILE_SIZE + TILE_SIZE / 2,
+            actor.position.y * TILE_SIZE + TILE_SIZE / 2,
+            config?.glyph ?? '?',
+            {
+              fontSize: '14px',
+              color: actor.interacted ? PALETTE.ui.disabled : (config?.color ?? PALETTE.ui.text),
+            },
+          )
+          .setOrigin(0.5);
+      });
+  }
+
   private renderFog(): void {
     const map = this.state.currentMap;
     const fog = computeFog(
@@ -187,7 +219,7 @@ export default class GameScene extends Phaser.Scene {
       .map((id, index) => `${index + 1}:${ITEMS[id]?.name ?? id}`)
       .join('  ');
     this.inventoryText.setText(
-      `Инвентарь: ${items || '(пусто)'}  [E] поднять  [1-9] использовать/надеть`,
+      `Инвентарь: ${items || '(пусто)'}  [E] поднять  [Пробел] взаимодействовать  [1-9] использовать/надеть`,
     );
   }
 
@@ -195,11 +227,34 @@ export default class GameScene extends Phaser.Scene {
     const key = event.key.toLowerCase();
     if (key === 'e') {
       this.tryPickUp();
+    } else if (key === ' ') {
+      this.tryInteract();
     } else if (key === 't') {
       this.openDialogue();
     } else if (key >= '1' && key <= '9') {
       this.useOrEquip(Number(key) - 1);
     }
+  }
+
+  private tryInteract(): void {
+    const result = this.state.interactWithAdjacentNpc();
+    if (!result) {
+      return;
+    }
+    this.persist();
+    this.renderActors();
+    this.renderHud();
+    if (result.kind === 'item' && result.itemId) {
+      const name = ITEMS[result.itemId]?.name ?? result.itemId;
+      const cost = result.costPaid > 0 ? ` (−${result.costPaid} целостности)` : '';
+      this.showMessage(`Получено: ${name}${cost}. ${result.lines.join(' ')}`);
+    } else {
+      this.showMessage(result.lines.join(' '));
+    }
+  }
+
+  private showMessage(text: string): void {
+    this.messageText?.setText(text);
   }
 
   private openDialogue(): void {
@@ -238,6 +293,7 @@ export default class GameScene extends Phaser.Scene {
     if (!canStep(map, this.state.position, dx, dy)) {
       return;
     }
+    const actorsBefore = this.state.actors.length;
     this.state.move(dx, dy);
     this.state.applyArtifactCosts();
     if (!this.state.isAlive()) {
@@ -249,6 +305,10 @@ export default class GameScene extends Phaser.Scene {
     this.state.revealAround(pos, visionRadius(this.state.awareness));
     this.renderFog();
     this.player?.setPosition(pos.x * TILE_SIZE + TILE_SIZE / 2, pos.y * TILE_SIZE + TILE_SIZE / 2);
+    if (this.state.actors.length !== actorsBefore) {
+      this.renderActors();
+      this.showMessage('Монстр пришёл на этаж!');
+    }
     this.renderHud();
     if (isExit(map, pos)) {
       this.onExit();
@@ -260,8 +320,10 @@ export default class GameScene extends Phaser.Scene {
     this.drawMap();
     this.renderItems();
     this.renderTraps();
+    this.renderActors();
     this.renderFog();
     this.spawnPlayer();
+    this.showMessage('');
     this.renderHud();
   }
 

@@ -157,6 +157,30 @@ describe('SaveManager', () => {
     expect(data?.unlockedDifficulty).toBe(0);
   });
 
+  it('migrates a v5 save to the current version with default actor counters', () => {
+    const storage = new MemoryStorage();
+    storage.setRaw(
+      SAVE_KEY,
+      JSON.stringify({
+        version: 5,
+        seed: 2,
+        floor: 2,
+        integrity: 8,
+        energy: 60,
+        awareness: 0,
+        position: { x: 2, y: 2 },
+        inventory: [],
+        traps: [],
+      }),
+    );
+
+    const data = new SaveManager(storage).load()?.toJSON();
+    expect(data?.version).toBe(SAVE_VERSION);
+    expect(data?.turnsOnFloor).toBe(0);
+    expect(data?.arrivals).toBe(0);
+    expect(Array.isArray(data?.actors)).toBe(true);
+  });
+
   it('returns null on malformed json', () => {
     const storage = new MemoryStorage();
     storage.setRaw(SAVE_KEY, '{not valid json');

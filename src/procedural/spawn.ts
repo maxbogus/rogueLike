@@ -8,7 +8,7 @@
  * Domain rule: no Phaser imports (tested in the node environment).
  */
 
-import { ENTITIES, type EntityConfig } from '../data/entities';
+import { ENTITIES, type EntityConfig, type EntityKind } from '../data/entities';
 import { ITEMS, type ItemConfig } from '../data/items';
 import type { Position } from '../domain/entities/Entity';
 import { difficultyForFloor } from './difficulty';
@@ -40,6 +40,8 @@ export interface ActorSpawnOptions {
   entities?: Record<string, EntityConfig>;
   /** Actor budget for the floor; defaults to `difficultyForFloor(floor).monsterCount`. */
   budget?: number;
+  /** Restrict spawns to these entity kinds (monsters or NPCs). */
+  kinds?: readonly EntityKind[];
 }
 
 export interface ItemSpawnOptions {
@@ -142,9 +144,34 @@ function place(
 /** Deterministic monster/NPC spawns for `floor`, seeded from the run seed. */
 export function spawnFloorActors(options: ActorSpawnOptions): FloorActorSpawn[] {
   const { map, seed, floor } = options;
-  const configs = options.entities ?? ENTITIES;
+  const allConfigs = options.entities ?? ENTITIES;
+  const configs = options.kinds ? filterByKinds(allConfigs, options.kinds) : allConfigs;
   const budget = options.budget ?? difficultyForFloor(floor).monsterCount;
   return place(map, seed, floor, budget, eligibleRules(configs, floor), ACTOR_SALT);
+}
+
+/** Keep only configs whose `kind` is in `kinds`. */
+function filterByKinds(
+  configs: Record<string, EntityConfig>,
+  kinds: readonly EntityKind[],
+): Record<string, EntityConfig> {
+  const result: Record<string, EntityConfig> = {};
+  for (const [key, config] of Object.entries(configs)) {
+    if (kinds.includes(config.kind)) {
+      result[key] = config;
+    }
+  }
+  return result;
+}
+
+/** Deterministic monster spawns for a floor (monster-only `wild` floors). */
+export function spawnFloorMonsters(options: Omit<ActorSpawnOptions, 'kinds'>): FloorActorSpawn[] {
+  return spawnFloorActors({ ...options, kinds: ['monster'] });
+}
+
+/** Deterministic NPC (resident) spawns for a floor (inhabited floors). */
+export function spawnFloorResidents(options: Omit<ActorSpawnOptions, 'kinds'>): FloorActorSpawn[] {
+  return spawnFloorActors({ ...options, kinds: ['npc'] });
 }
 
 /** Deterministic floor-item placement for `floor`, seeded from the run seed. */
@@ -156,4 +183,61 @@ export function spawnFloorItems(options: ItemSpawnOptions): FloorItemSpawn[] {
     itemId: entry.id,
     position: entry.position,
   }));
+}
+
+/** Deterministic turn threshold at which a monster arrives on an inhabited floor. */
+const ARRIVAL_TURN_SALT = 32452843;
+const ARRIVAL_SPAWN_SALT = 49979687;
+export const MIN_ARRIVAL_TURN = 20;
+export const MAX_ARRIVAL_TURN = 39;
+
+/**
+ * Turn after which a monster arrives on a residential floor (inclusive).
+ * Deterministic given seed + floor: 20..39 moves. The hero must "linger"
+ * this long on the floor before the floor answers with a monster.
+ */
+export function monsterArrivalTurn(seed: number, floor: number): number {
+  const rng = new SeededRandom((seed + floor * ARRIVAL_TURN_SALT) >>> 0);
+  return rng.nextInt(MIN_ARRIVAL_TURN, MAX_ARRIVAL_TURN);
+}
+
+export interface ArrivalOptions {
+  map: GeneratedFloor;
+  seed: number;
+  floor: number;
+  /** Current move counter on the floor — differentiates repeated arrivals. */
+  turn: number;
+  /** Cells already taken (hero + existing actors); the monster never spawns on them. */
+  occupied?: readonly Position[];
+  entities?: Record<string, EntityConfig>;
+}
+
+function positionKey(position: Position): string {
+  return `${position.x},${position.y}`;
+}
+
+/**
+ * Deterministic monster that arrives when the hero lingers on a floor.
+ * Returns `null` when no monster is eligible on this floor or there is no
+ * free walkable cell.
+ */
+export function spawnArrivingMonster(options: ArrivalOptions): FloorActorSpawn | null {
+  const { map, seed, floor, turn } = options;
+  const configs = filterByKinds(options.entities ?? ENTITIES, ['monster']);
+  const rules = eligibleRules(configs, floor);
+  if (rules.length === 0) {
+    return null;
+  }
+  const rng = new SeededRandom((seed + floor * ARRIVAL_SPAWN_SALT + turn) >>> 0);
+  const blocked = new Set((options.occupied ?? []).map(positionKey));
+  const cells = placementCells(map).filter((cell) => !blocked.has(positionKey(cell)));
+  if (cells.length === 0) {
+    return null;
+  }
+  const rule = weightedPick(rules, rng);
+  if (!rule) {
+    return null;
+  }
+  const cell = shuffle(cells, rng)[0];
+  return { id: rule.id, position: cell };
 }

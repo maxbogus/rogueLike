@@ -11,6 +11,7 @@ function grid(width: number, height: number): GeneratedFloor {
     start: { x: 0, y: 0 },
     stairs: { x: width - 1, y: height - 1 },
     theme: { floor: 1, worldLevel: 0, name: 'test' },
+    kind: 'wild',
   };
 }
 

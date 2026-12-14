@@ -16,6 +16,7 @@ function flatMap(width = 10, height = 6): GeneratedFloor {
     start: at(0, 0),
     stairs: at(width - 1, height - 1),
     theme: { floor: 1, worldLevel: 0, name: 'test' },
+    kind: 'wild',
   };
 }
 

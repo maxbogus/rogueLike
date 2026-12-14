@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { PLAYER } from '../data/entities';
+import { ENTITIES, PLAYER } from '../data/entities';
 import { FLOORS_PER_DIFFICULTY } from '../data/story/tiers';
+import type { Position } from '../domain/entities/Entity';
 import { Tile } from '../procedural/DungeonGenerator';
-import { DEFAULT_ENERGY, GameState } from './GameState';
+import { monsterArrivalTurn } from '../procedural/spawn';
+import { DEFAULT_ENERGY, GameState, type FloorActor } from './GameState';
 
 describe('GameState.createNew', () => {
   it('initialises fields from player config with a given seed', () => {
@@ -509,5 +511,149 @@ describe('GameState traps', () => {
     state.move(1, 0);
     expect(state.integrity).toBe(0);
     expect(state.isAlive()).toBe(false);
+  });
+});
+
+describe('GameState actors', () => {
+  it('seeds the floor with actors according to its kind', () => {
+    const state = GameState.createNew(1);
+    const data = state.toJSON();
+    expect(Array.isArray(data.actors)).toBe(true);
+    expect(data.turnsOnFloor).toBe(0);
+    expect(data.arrivals).toBe(0);
+    const expectedKind = data.currentMap.kind === 'residential' ? 'npc' : 'monster';
+    for (const actor of state.actors) {
+      expect(ENTITIES[actor.id].kind).toBe(expectedKind);
+    }
+  });
+
+  it('round-trips actors and counters through toJSON/fromSave', () => {
+    const state = GameState.createNew(1);
+    state.move(1, 0);
+    const restored = GameState.fromSave(state.toJSON());
+    expect(restored.toJSON()).toEqual(state.toJSON());
+    expect(restored.turnsOnFloor).toBe(state.turnsOnFloor);
+  });
+
+  it('regenerates actors when a legacy save lacks them', () => {
+    const state = GameState.createNew(1);
+    const legacy = { ...state.toJSON(), actors: undefined } as unknown as ReturnType<
+      GameState['toJSON']
+    >;
+    const restored = GameState.fromSave(legacy);
+    expect(restored.actors).toEqual(state.actors);
+  });
+
+  it('counts moves on the floor and resets when climbing', () => {
+    const state = GameState.createNew(1);
+    expect(state.turnsOnFloor).toBe(0);
+    state.move(1, 0);
+    state.move(-1, 0);
+    expect(state.turnsOnFloor).toBe(2);
+    state.ascend();
+    expect(state.turnsOnFloor).toBe(0);
+  });
+});
+
+describe('GameState monster arrival', () => {
+  function atFloor3(kind: 'residential' | 'wild') {
+    const base = GameState.createNew(1);
+    base.ascend();
+    base.ascend();
+    const data = base.toJSON();
+    const threshold = monsterArrivalTurn(data.seed, data.floor);
+    return GameState.fromSave({
+      ...data,
+      currentMap: { ...data.currentMap, kind },
+      actors: [],
+      arrivals: 0,
+      turnsOnFloor: threshold - 1,
+    });
+  }
+
+  it('calls a monster onto a residential floor when the hero lingers', () => {
+    const state = atFloor3('residential');
+    expect(state.actors).toHaveLength(0);
+    state.move(1, 0);
+    expect(state.arrivals).toBe(1);
+    expect(state.actors).toHaveLength(1);
+    expect(ENTITIES[state.actors[0].id].kind).toBe('monster');
+  });
+
+  it('fires the arrival only once per floor', () => {
+    const state = atFloor3('residential');
+    state.move(1, 0);
+    state.move(-1, 0);
+    state.move(1, 0);
+    expect(state.arrivals).toBe(1);
+    expect(state.actors).toHaveLength(1);
+  });
+
+  it('does not bring monsters onto a wild floor (it already has them)', () => {
+    const state = atFloor3('wild');
+    state.move(1, 0);
+    expect(state.arrivals).toBe(0);
+    expect(state.actors).toHaveLength(0);
+  });
+});
+
+describe('GameState.interactWithNpc', () => {
+  function placeActor(actor: Omit<FloorActor, 'position' | 'interacted'>): GameState {
+    const base = GameState.createNew(1);
+    const cell: Position = { x: base.position.x + 1, y: base.position.y };
+    return GameState.fromSave({
+      ...base.toJSON(),
+      actors: [{ ...actor, position: cell, interacted: false }],
+    });
+  }
+
+  it('gives a free item and marks the NPC spent (one-shot)', () => {
+    const state = placeActor({ id: 'elder', hp: 4 });
+    const integrityBefore = state.integrity;
+
+    const result = state.interactWithAdjacentNpc();
+    expect(result?.kind).toBe('item');
+    expect(result?.itemId).toBe('potion');
+    expect(result?.costPaid).toBe(0);
+    expect(state.inventory).toContain('potion');
+    expect(state.integrity).toBe(integrityBefore);
+    expect(state.actors[0].interacted).toBe(true);
+    expect(state.interactWithAdjacentNpc()).toBeNull();
+  });
+
+  it('charges integrity for a paid item', () => {
+    const state = placeActor({ id: 'strong_fonter', hp: 10 });
+    const integrityBefore = state.integrity;
+
+    const result = state.interactWithAdjacentNpc();
+    expect(result?.kind).toBe('item');
+    expect(result?.itemId).toBe('sword');
+    expect(result?.costPaid).toBe(2);
+    expect(state.integrity).toBe(integrityBefore - 2);
+    expect(state.inventory).toContain('sword');
+  });
+
+  it('refuses a paid item when the hero cannot afford it', () => {
+    const state = placeActor({ id: 'strong_fonter', hp: 10 });
+    const poor = GameState.fromSave({ ...state.toJSON(), integrity: 2 });
+
+    expect(poor.interactWithAdjacentNpc()).toBeNull();
+    expect(poor.integrity).toBe(2);
+    expect(poor.inventory).not.toContain('sword');
+    expect(poor.actors[0].interacted).toBe(false);
+  });
+
+  it('returns dialogue lines for a talking NPC', () => {
+    const state = placeActor({ id: 'commoner', hp: 5 });
+
+    const result = state.interactWithAdjacentNpc();
+    expect(result?.kind).toBe('dialogue');
+    expect(result?.lines.length).toBeGreaterThan(0);
+    expect(state.actors[0].interacted).toBe(true);
+  });
+
+  it('returns null when no interactable NPC is adjacent', () => {
+    const state = GameState.createNew(1);
+    expect(state.interactWithAdjacentNpc()).toBeNull();
   });
 });

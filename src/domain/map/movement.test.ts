@@ -14,6 +14,7 @@ const map: GeneratedFloor = {
   start: { x: 1, y: 1 },
   stairs: { x: 2, y: 1 },
   theme: { floor: 1, worldLevel: 0, name: 'test' },
+  kind: 'wild',
 };
 
 describe('isWalkable', () => {

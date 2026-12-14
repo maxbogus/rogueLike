@@ -21,6 +21,18 @@ export interface DungeonTheme {
   name: string;
 }
 
+/** Two floor archetypes: inhabited (NPCs, monsters arrive late) vs monster-only. */
+export type FloorKind = 'residential' | 'wild';
+
+const RESIDENTIAL_CHANCE = 1 / 3;
+const KIND_SALT = 15485863;
+
+/** Deterministic floor kind from seed + floor (independent of the map RNG). */
+export function floorKindForFloor(seed: number, floor: number): FloorKind {
+  const rng = new SeededRandom((seed + floor * KIND_SALT) >>> 0);
+  return rng.next() < RESIDENTIAL_CHANCE ? 'residential' : 'wild';
+}
+
 export interface GeneratedFloor {
   width: number;
   height: number;
@@ -29,6 +41,7 @@ export interface GeneratedFloor {
   start: Position;
   stairs: Position;
   theme: DungeonTheme;
+  kind: FloorKind;
 }
 
 export interface DungeonOptions {
@@ -196,6 +209,7 @@ export class DungeonGenerator {
       start,
       stairs,
       theme: themeForFloor(floor, options.difficulty),
+      kind: floorKindForFloor(seed, floor),
     };
   }
 }

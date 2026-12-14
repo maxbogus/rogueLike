@@ -4,6 +4,7 @@ import {
   DungeonGenerator,
   THEME_CYCLE_LENGTH,
   Tile,
+  floorKindForFloor,
   themeForFloor,
   type GeneratedFloor,
 } from './DungeonGenerator';
@@ -137,5 +138,25 @@ describe('floor progression', () => {
     expect(shallow.rooms.length).toBeLessThanOrEqual(difficultyForFloor(1).roomCount);
     expect(deep.rooms.length).toBeGreaterThanOrEqual(2);
     expect(deep.rooms.length).toBeLessThanOrEqual(difficultyForFloor(9).roomCount);
+  });
+});
+
+describe('floorKindForFloor', () => {
+  it('is deterministic for the same seed and floor', () => {
+    expect(floorKindForFloor(7, 3)).toBe(floorKindForFloor(7, 3));
+  });
+
+  it('produces both residential and wild floors across seeds', () => {
+    const kinds = new Set<string>();
+    for (let seed = 1; seed <= 60; seed++) {
+      kinds.add(floorKindForFloor(seed, 1));
+    }
+    expect(kinds.has('residential')).toBe(true);
+    expect(kinds.has('wild')).toBe(true);
+  });
+
+  it('attaches the floor kind to the generated floor', () => {
+    const floor = DungeonGenerator.generate(5, 2);
+    expect(floor.kind).toBe(floorKindForFloor(5, 2));
   });
 });

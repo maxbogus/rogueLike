@@ -1,4 +1,4 @@
-import { PLAYER } from '../data/entities';
+import { ENTITIES, PLAYER, type NpcInteractionKind } from '../data/entities';
 import { ITEMS, type Visibility } from '../data/items';
 import { RECIPES } from '../data/recipes';
 import { FLOORS_PER_DIFFICULTY, floorsForDifficulty } from '../data/story/tiers';
@@ -6,11 +6,17 @@ import { TRAPS } from '../data/traps';
 import type { Position } from '../domain/entities/Entity';
 import { visibleCells, visionRadius } from '../domain/map/fog';
 import { DungeonGenerator, type GeneratedFloor } from '../procedural/DungeonGenerator';
-import { spawnFloorItems } from '../procedural/spawn';
+import {
+  monsterArrivalTurn,
+  spawnArrivingMonster,
+  spawnFloorItems,
+  spawnFloorMonsters,
+  spawnFloorResidents,
+} from '../procedural/spawn';
 import { materializeRecipe } from './materialize';
 import { isTrapDetected, resolveTrapTrigger, type TrapPlacement, type TrapTrigger } from './traps';
 
-export const SAVE_VERSION = 5;
+export const SAVE_VERSION = 6;
 export const DEFAULT_ENERGY = 100;
 export const START_POSITION: Position = { x: 1, y: 1 };
 
@@ -24,6 +30,30 @@ export interface FloorItem {
   position: Position;
 }
 
+/** A live monster or NPC placed on the current floor (T4.4). */
+export interface FloorActor {
+  /** Entity config id (monster or NPC). */
+  id: string;
+  position: Position;
+  /** Remaining hp, seeded from the config (scaling belongs to the AI task). */
+  hp: number;
+  /** True once an NPC's interaction has been used (one-shot). */
+  interacted: boolean;
+}
+
+/** Outcome of interacting with an NPC (T4.4). */
+export interface NpcInteractionResult {
+  /** Config id of the NPC. */
+  npcId: string;
+  kind: NpcInteractionKind;
+  /** Item granted when `kind === 'item'`. */
+  itemId?: string;
+  /** Integrity paid for the item (0 when free). */
+  costPaid: number;
+  /** Lines shown to the hero. */
+  lines: string[];
+}
+
 /** Deep copy of a generated floor so callers cannot mutate internal state. */
 function cloneFloor(map: GeneratedFloor): GeneratedFloor {
   return {
@@ -34,6 +64,7 @@ function cloneFloor(map: GeneratedFloor): GeneratedFloor {
     start: { ...map.start },
     stairs: { ...map.stairs },
     theme: { ...map.theme },
+    kind: map.kind,
   };
 }
 
@@ -53,6 +84,33 @@ function cloneTraps(traps: TrapPlacement[]): TrapPlacement[] {
   }));
 }
 
+function cloneActors(actors: FloorActor[]): FloorActor[] {
+  return actors.map((actor) => ({
+    id: actor.id,
+    position: { ...actor.position },
+    hp: actor.hp,
+    interacted: actor.interacted,
+  }));
+}
+
+function createFloorActor(id: string, position: Position): FloorActor {
+  return {
+    id,
+    position: { ...position },
+    hp: ENTITIES[id]?.stats.hp ?? 0,
+    interacted: false,
+  };
+}
+
+/** Actors for a fresh floor: residents on inhabited floors, monsters on `wild`. */
+function spawnActorsForFloor(map: GeneratedFloor, seed: number, floor: number): FloorActor[] {
+  const spawns =
+    map.kind === 'residential'
+      ? spawnFloorResidents({ map, seed, floor })
+      : spawnFloorMonsters({ map, seed, floor });
+  return spawns.map((spawn) => createFloorActor(spawn.id, spawn.position));
+}
+
 /** Fresh per-run fields for a climb starting at `floor` (start and tier reset). */
 function freshRun(seed: number, floor: number, difficulty: number) {
   const currentMap = DungeonGenerator.generate(seed, floor, { difficulty });
@@ -66,6 +124,9 @@ function freshRun(seed: number, floor: number, difficulty: number) {
     inventory: [...PLAYER.startingInventory],
     equipment: { weapon: null, armor: null },
     floorItems: spawnFloorItems({ map: currentMap, seed, floor }),
+    actors: spawnActorsForFloor(currentMap, seed, floor),
+    turnsOnFloor: 0,
+    arrivals: 0,
     traps: [] as TrapPlacement[],
     explored: visibleCells(currentMap, currentMap.start, visionRadius(0)),
   };
@@ -89,6 +150,12 @@ export interface GameStateData {
   inventory: string[];
   equipment: Equipment;
   floorItems: FloorItem[];
+  /** Monsters and NPCs present on the floor (T4.4). */
+  actors: FloorActor[];
+  /** Moves spent on the current floor — drives monster arrivals (T4.4). */
+  turnsOnFloor: number;
+  /** Monsters that have arrived on the current floor (arrival fires once). */
+  arrivals: number;
   traps: TrapPlacement[];
   explored: string[];
 }
@@ -130,6 +197,9 @@ export class GameState {
     const explored = Array.isArray(data.explored)
       ? [...data.explored]
       : visibleCells(currentMap, data.position, visionRadius(awareness));
+    const actors = Array.isArray(data.actors)
+      ? cloneActors(data.actors)
+      : spawnActorsForFloor(currentMap, data.seed, data.floor);
     const unlockedDifficulty =
       typeof data.unlockedDifficulty === 'number' ? data.unlockedDifficulty : difficulty;
     return new GameState({
@@ -146,6 +216,9 @@ export class GameState {
       inventory: [...data.inventory],
       equipment,
       floorItems: data.floorItems ? cloneFloorItems(data.floorItems) : [],
+      actors,
+      turnsOnFloor: typeof data.turnsOnFloor === 'number' ? data.turnsOnFloor : 0,
+      arrivals: typeof data.arrivals === 'number' ? data.arrivals : 0,
       traps: Array.isArray(data.traps) ? cloneTraps(data.traps) : [],
       explored,
     });
@@ -159,6 +232,7 @@ export class GameState {
       inventory: [...this.data.inventory],
       equipment: cloneEquipment(this.data.equipment),
       floorItems: cloneFloorItems(this.data.floorItems),
+      actors: cloneActors(this.data.actors),
       traps: cloneTraps(this.data.traps),
       explored: [...this.data.explored],
     };
@@ -215,6 +289,18 @@ export class GameState {
 
   get floorItems(): FloorItem[] {
     return cloneFloorItems(this.data.floorItems);
+  }
+
+  get actors(): FloorActor[] {
+    return cloneActors(this.data.actors);
+  }
+
+  get turnsOnFloor(): number {
+    return this.data.turnsOnFloor;
+  }
+
+  get arrivals(): number {
+    return this.data.arrivals;
   }
 
   get traps(): TrapPlacement[] {
@@ -283,7 +369,97 @@ export class GameState {
       x: this.data.position.x + dx,
       y: this.data.position.y + dy,
     };
-    return this.triggerTrapAt(this.data.position);
+    this.data.turnsOnFloor += 1;
+    const trigger = this.triggerTrapAt(this.data.position);
+    this.tickArrivals();
+    return trigger;
+  }
+
+  /**
+   * Lingering on an inhabited floor calls a monster (T4.4). Fires once per
+   * floor after `monsterArrivalTurn` moves; `wild` floors already have monsters.
+   */
+  private tickArrivals(): void {
+    if (this.data.currentMap.kind !== 'residential' || this.data.arrivals > 0) {
+      return;
+    }
+    if (this.data.turnsOnFloor < monsterArrivalTurn(this.data.seed, this.data.floor)) {
+      return;
+    }
+    const occupied: Position[] = [
+      this.data.position,
+      ...this.data.actors.map((actor) => actor.position),
+    ];
+    const spawn = spawnArrivingMonster({
+      map: this.data.currentMap,
+      seed: this.data.seed,
+      floor: this.data.floor,
+      turn: this.data.turnsOnFloor,
+      occupied,
+    });
+    if (!spawn) {
+      return;
+    }
+    this.data.actors.push(createFloorActor(spawn.id, spawn.position));
+    this.data.arrivals += 1;
+  }
+
+  /**
+   * Interact with an NPC standing on `position` (T4.4). A one-shot: the NPC is
+   * marked spent. A paid item deducts integrity and is refused when the hero
+   * cannot afford it (it would drop to zero or below).
+   */
+  interactWithNpc(position: Position): NpcInteractionResult | null {
+    const actor = this.data.actors.find(
+      (candidate) => candidate.position.x === position.x && candidate.position.y === position.y,
+    );
+    if (!actor || actor.interacted) {
+      return null;
+    }
+    const interaction = ENTITIES[actor.id]?.interaction;
+    if (!interaction) {
+      return null;
+    }
+    if (interaction.kind === 'item') {
+      if (!interaction.itemId) {
+        return null;
+      }
+      const cost = interaction.cost?.integrity ?? 0;
+      if (cost > 0 && this.data.integrity <= cost) {
+        return null;
+      }
+      if (cost > 0) {
+        this.data.integrity -= cost;
+      }
+      actor.interacted = true;
+      this.addToInventory(interaction.itemId);
+      return {
+        npcId: actor.id,
+        kind: 'item',
+        itemId: interaction.itemId,
+        costPaid: cost,
+        lines: [...interaction.lines],
+      };
+    }
+    actor.interacted = true;
+    return { npcId: actor.id, kind: 'dialogue', costPaid: 0, lines: [...interaction.lines] };
+  }
+
+  /** Interact with an NPC on a cell adjacent to the hero, if any. */
+  interactWithAdjacentNpc(): NpcInteractionResult | null {
+    const neighbours: Position[] = [
+      { x: this.data.position.x + 1, y: this.data.position.y },
+      { x: this.data.position.x - 1, y: this.data.position.y },
+      { x: this.data.position.x, y: this.data.position.y + 1 },
+      { x: this.data.position.x, y: this.data.position.y - 1 },
+    ];
+    for (const cell of neighbours) {
+      const result = this.interactWithNpc(cell);
+      if (result) {
+        return result;
+      }
+    }
+    return null;
   }
 
   /** Fire the first untriggered trap at `position` (defaults to the hero's cell). */
@@ -468,6 +644,9 @@ export class GameState {
       seed: this.data.seed,
       floor: this.data.floor,
     });
+    this.data.actors = spawnActorsForFloor(this.data.currentMap, this.data.seed, this.data.floor);
+    this.data.turnsOnFloor = 0;
+    this.data.arrivals = 0;
     this.data.traps = [];
     this.data.position = { ...this.data.currentMap.start };
     this.data.explored = [];

@@ -37,6 +37,32 @@ export interface SpawnRule {
   count: number;
 }
 
+export type NpcInteractionKind = 'item' | 'dialogue';
+
+/** Cost (integrity/HP) the hero pays an NPC for a gift (T4.4). */
+export interface NpcInteractionCost {
+  integrity: number;
+}
+
+/**
+ * What an NPC offers when the hero interacts (T4.4): a one-off item or a
+ * message. An item is either free or paid in integrity — the "cost and risk"
+ * world rule; a dialogue marks the NPC spent too.
+ */
+export interface NpcInteraction {
+  kind: NpcInteractionKind;
+  /** Item handed over when `kind === 'item'`. */
+  itemId?: string;
+  /** Integrity cost for the item; absent means free. */
+  cost?: NpcInteractionCost;
+  /** Lines shown when the hero interacts. */
+  lines: string[];
+}
+
+export const VALID_INTERACTION_KINDS: ReadonlySet<NpcInteractionKind> = new Set<NpcInteractionKind>(
+  ['item', 'dialogue'],
+);
+
 export interface EntityConfig {
   id: string;
   name: string;
@@ -53,6 +79,8 @@ export interface EntityConfig {
   relations: Partial<Record<Faction, Relation>>;
   loot?: LootTable;
   spawn?: SpawnRule;
+  /** NPC interaction outcome when the hero interacts (T4.4). */
+  interaction?: NpcInteraction;
   tags?: string[];
 }
 
@@ -186,6 +214,10 @@ export const ENTITIES: Record<string, EntityConfig> = {
     actorType: 'rule_following',
     faction: 'zen_master',
     relations: { player: 'friendly' },
+    interaction: {
+      kind: 'dialogue',
+      lines: ['Не тянись — течение само вынесет.'],
+    },
     tags: ['archetype', 'teacher'],
   },
 
@@ -202,6 +234,10 @@ export const ENTITIES: Record<string, EntityConfig> = {
     faction: 'npc',
     relations: { monster: 'hostile' },
     spawn: { minFloor: 2, weight: 3, count: 1 },
+    interaction: {
+      kind: 'dialogue',
+      lines: ['Здесь тихо, пока не задержишься слишком долго.'],
+    },
     tags: ['weak_fon'],
   },
   strong_fonter: {
@@ -216,6 +252,12 @@ export const ENTITIES: Record<string, EntityConfig> = {
     faction: 'npc',
     relations: { monster: 'hostile' },
     spawn: { minFloor: 3, weight: 1, count: 1 },
+    interaction: {
+      kind: 'item',
+      itemId: 'sword',
+      cost: { integrity: 2 },
+      lines: ['Держи меч. За всё платят — отдай часть себя.'],
+    },
     tags: ['strong_fon'],
   },
   child: {
@@ -230,6 +272,10 @@ export const ENTITIES: Record<string, EntityConfig> = {
     faction: 'npc',
     relations: { monster: 'hostile' },
     spawn: { minFloor: 2, weight: 1, count: 1 },
+    interaction: {
+      kind: 'dialogue',
+      lines: ['А ты до поверхности дойдёшь?'],
+    },
     tags: ['weak_fon', 'unstable'],
   },
   elder: {
@@ -244,6 +290,11 @@ export const ENTITIES: Record<string, EntityConfig> = {
     faction: 'npc',
     relations: { monster: 'hostile' },
     spawn: { minFloor: 2, weight: 1, count: 1 },
+    interaction: {
+      kind: 'item',
+      itemId: 'potion',
+      lines: ['Возьми, сынок. Здесь это даром.'],
+    },
     tags: ['weak_fon', 'agreed'],
   },
 };
@@ -285,6 +336,25 @@ export function validateEntities(
       }
       if (!VALID_RELATIONS.has(relation as Relation)) {
         errors.push(`${key}: invalid relation '${relation}'`);
+      }
+    }
+
+    if (cfg.interaction) {
+      const inter = cfg.interaction;
+      if (cfg.kind !== 'npc') {
+        errors.push(`${key}: interaction is only valid for NPCs`);
+      }
+      if (!VALID_INTERACTION_KINDS.has(inter.kind)) {
+        errors.push(`${key}: invalid interaction kind '${inter.kind}'`);
+      }
+      if (inter.kind === 'item' && !inter.itemId) {
+        errors.push(`${key}: item interaction needs an itemId`);
+      }
+      if (inter.cost && !(inter.cost.integrity > 0)) {
+        errors.push(`${key}: interaction cost integrity must be positive`);
+      }
+      if (!Array.isArray(inter.lines) || inter.lines.length === 0) {
+        errors.push(`${key}: interaction needs at least one line`);
       }
     }
   }

@@ -85,6 +85,16 @@ describe('ENTITIES registry', () => {
     expect(Object.values(zen.relations)).not.toContain('hostile');
     expect(zen.behavior).toBe('idle');
   });
+
+  it('gives every NPC an interaction and no monster one', () => {
+    for (const cfg of Object.values(ENTITIES)) {
+      if (cfg.kind === 'npc') {
+        expect(cfg.interaction).toBeDefined();
+      } else {
+        expect(cfg.interaction).toBeUndefined();
+      }
+    }
+  });
 });
 
 describe('validateEntities', () => {
@@ -141,5 +151,36 @@ describe('validateEntities', () => {
     const result = validateEntities({ dummy: bad });
     expect(result.ok).toBe(false);
     expect(result.errors.join()).toContain('invalid actorType');
+  });
+
+  it('accepts a valid NPC interaction and rejects a malformed one', () => {
+    const npc: EntityConfig = {
+      ...valid,
+      kind: 'npc',
+      interaction: { kind: 'item', itemId: 'potion', cost: { integrity: 2 }, lines: ['hi'] },
+    };
+    expect(validateEntities({ dummy: npc }).ok).toBe(true);
+
+    const bad = {
+      ...valid,
+      kind: 'npc',
+      interaction: { kind: 'item', cost: { integrity: 0 }, lines: [] },
+    } as unknown as EntityConfig;
+    const result = validateEntities({ dummy: bad });
+    expect(result.ok).toBe(false);
+    const text = result.errors.join('|');
+    expect(text).toContain('itemId');
+    expect(text).toContain('integrity must be positive');
+    expect(text).toContain('at least one line');
+  });
+
+  it('rejects an interaction on a non-NPC entity', () => {
+    const monster = {
+      ...valid,
+      interaction: { kind: 'dialogue', lines: ['hi'] },
+    } as unknown as EntityConfig;
+    const result = validateEntities({ dummy: monster });
+    expect(result.ok).toBe(false);
+    expect(result.errors.join()).toContain('only valid for NPCs');
   });
 });
