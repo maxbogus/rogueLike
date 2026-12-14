@@ -54,6 +54,10 @@ const MIGRATIONS: Record<number, Migration> = {
       floorItems: Array.isArray(data.floorItems) ? data.floorItems : [],
     };
   },
+  2: (data) => ({
+    ...data,
+    version: 3,
+  }),
 };
 
 /** Bring an arbitrary persisted payload up to the current save version. */

@@ -1,9 +1,10 @@
 import { PLAYER } from '../data/entities';
 import { ITEMS } from '../data/items';
 import type { Position } from '../domain/entities/Entity';
+import { visibleCells, visionRadius } from '../domain/map/fog';
 import { DungeonGenerator, type GeneratedFloor } from '../procedural/DungeonGenerator';
 
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
 export const DEFAULT_ENERGY = 100;
 export const START_POSITION: Position = { x: 1, y: 1 };
 
@@ -52,6 +53,7 @@ export interface GameStateData {
   inventory: string[];
   equipment: Equipment;
   floorItems: FloorItem[];
+  explored: string[];
 }
 
 /**
@@ -67,6 +69,7 @@ export class GameState {
 
   static createNew(seed: number = Math.floor(Math.random() * 2147483647)): GameState {
     const currentMap = DungeonGenerator.generate(seed, 1);
+    const explored = visibleCells(currentMap, currentMap.start, visionRadius(0));
     return new GameState({
       version: SAVE_VERSION,
       seed,
@@ -79,6 +82,7 @@ export class GameState {
       inventory: [...PLAYER.startingInventory],
       equipment: { weapon: null, armor: null },
       floorItems: [],
+      explored,
     });
   }
 
@@ -89,18 +93,23 @@ export class GameState {
     const equipment = data.equipment
       ? cloneEquipment(data.equipment)
       : { weapon: null, armor: null };
+    const awareness = data.awareness ?? 0;
+    const explored = Array.isArray(data.explored)
+      ? [...data.explored]
+      : visibleCells(currentMap, data.position, visionRadius(awareness));
     return new GameState({
       version: data.version ?? SAVE_VERSION,
       seed: data.seed,
       integrity: data.integrity,
       energy: data.energy,
-      awareness: data.awareness,
+      awareness,
       floor: data.floor,
       position: { ...data.position },
       currentMap,
       inventory: [...data.inventory],
       equipment,
       floorItems: data.floorItems ? cloneFloorItems(data.floorItems) : [],
+      explored,
     });
   }
 
@@ -112,6 +121,7 @@ export class GameState {
       inventory: [...this.data.inventory],
       equipment: cloneEquipment(this.data.equipment),
       floorItems: cloneFloorItems(this.data.floorItems),
+      explored: [...this.data.explored],
     };
   }
 
@@ -133,6 +143,14 @@ export class GameState {
 
   get inventory(): string[] {
     return [...this.data.inventory];
+  }
+
+  get awareness(): number {
+    return this.data.awareness;
+  }
+
+  get explored(): string[] {
+    return [...this.data.explored];
   }
 
   get equipment(): Equipment {
@@ -257,11 +275,25 @@ export class GameState {
     }
   }
 
+  /** Mark all cells within `radius` of `position` as explored (fog memory). */
+  revealAround(position: Position, radius: number): void {
+    const seen = new Set(this.data.explored);
+    for (const cell of visibleCells(this.data.currentMap, position, radius)) {
+      if (seen.has(cell)) {
+        continue;
+      }
+      seen.add(cell);
+      this.data.explored.push(cell);
+    }
+  }
+
   /** Go down one floor and respawn at the start position. */
   descend(): void {
     this.data.floor += 1;
     this.data.currentMap = DungeonGenerator.generate(this.data.seed, this.data.floor);
     this.data.floorItems = [];
     this.data.position = { ...this.data.currentMap.start };
+    this.data.explored = [];
+    this.revealAround(this.data.position, visionRadius(this.data.awareness));
   }
 }

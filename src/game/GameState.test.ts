@@ -191,3 +191,38 @@ describe('GameState floor items and inventory', () => {
     expect(restored.floorItems).toEqual([{ itemId: 'armor', position: { x: 5, y: 6 } }]);
   });
 });
+
+describe('GameState fog of war', () => {
+  it('starts with cells around the hero explored', () => {
+    const state = GameState.createNew(5);
+    const pos = state.position;
+    expect(state.explored).toContain(`${pos.x},${pos.y}`);
+  });
+
+  it('revealAround adds cells and keeps previously explored ones', () => {
+    const state = GameState.createNew(5);
+    const start = state.position;
+    const before = state.explored.length;
+    state.revealAround({ x: 0, y: 0 }, 0);
+    expect(state.explored).toContain('0,0');
+    expect(state.explored).toContain(`${start.x},${start.y}`);
+    expect(state.explored.length).toBeGreaterThanOrEqual(before);
+  });
+
+  it('resets explored when descending to a new floor', () => {
+    const state = GameState.createNew(5);
+    state.revealAround({ x: 0, y: 0 }, 0);
+    expect(state.explored).toContain('0,0');
+    state.descend();
+    const start = state.position;
+    expect(state.explored).toContain(`${start.x},${start.y}`);
+    expect(state.explored).not.toContain('0,0');
+  });
+
+  it('serialises explored through toJSON/fromSave', () => {
+    const state = GameState.createNew(5);
+    state.revealAround({ x: 1, y: 1 }, 0);
+    const restored = GameState.fromSave(state.toJSON());
+    expect(restored.explored).toEqual(state.explored);
+  });
+});

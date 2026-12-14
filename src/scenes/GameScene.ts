@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { createActor } from 'xstate';
 import { ITEMS } from '../data/items';
+import { computeFog, visionRadius } from '../domain/map/fog';
 import { canStep, isExit } from '../domain/map/movement';
 import { GameState } from '../game/GameState';
 import { gameFlowMachine, type GameFlowEvent } from '../machine/gameFlowMachine';
@@ -21,6 +22,7 @@ export default class GameScene extends Phaser.Scene {
   private statusText!: Phaser.GameObjects.Text;
   private inventoryText!: Phaser.GameObjects.Text;
   private itemTexts: Phaser.GameObjects.Text[] = [];
+  private fogGraphics!: Phaser.GameObjects.Graphics;
 
   constructor() {
     super({ key: 'GameScene' });
@@ -38,6 +40,8 @@ export default class GameScene extends Phaser.Scene {
 
     this.drawMap();
     this.renderItems();
+    this.fogGraphics = this.add.graphics();
+    this.renderFog();
     this.spawnPlayer();
 
     const hudY = this.state.currentMap.height * TILE_SIZE + 8;
@@ -83,6 +87,27 @@ export default class GameScene extends Phaser.Scene {
         )
         .setOrigin(0.5);
     });
+  }
+
+  private renderFog(): void {
+    const map = this.state.currentMap;
+    const fog = computeFog(
+      map,
+      this.state.position,
+      visionRadius(this.state.awareness),
+      new Set(this.state.explored),
+    );
+    this.fogGraphics.clear();
+    for (let y = 0; y < map.height; y++) {
+      for (let x = 0; x < map.width; x++) {
+        const fogState = fog[y][x];
+        if (fogState === 'visible') {
+          continue;
+        }
+        this.fogGraphics.fillStyle(0x000000, fogState === 'hidden' ? 1 : 0.55);
+        this.fogGraphics.fillRect(x * TILE_SIZE, y * TILE_SIZE, TILE_SIZE, TILE_SIZE);
+      }
+    }
   }
 
   private spawnPlayer(): void {
@@ -146,6 +171,8 @@ export default class GameScene extends Phaser.Scene {
     }
     this.state.move(dx, dy);
     const pos = this.state.position;
+    this.state.revealAround(pos, visionRadius(this.state.awareness));
+    this.renderFog();
     this.player.setPosition(pos.x * TILE_SIZE + TILE_SIZE / 2, pos.y * TILE_SIZE + TILE_SIZE / 2);
     if (isExit(map, pos)) {
       this.onExit();
