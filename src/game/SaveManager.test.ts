@@ -8,6 +8,7 @@ import {
   migrateSave,
   type StorageLike,
 } from './SaveManager';
+import { EMPTY_RUN_STATS, STATS_KEY, STATS_VERSION } from './stats';
 
 class MemoryStorage implements StorageLike {
   private map = new Map<string, string>();
@@ -175,6 +176,47 @@ describe('SaveManager', () => {
     expect(() => manager.deleteSave()).not.toThrow();
     expect(spy).toHaveBeenCalled();
 
+    spy.mockRestore();
+  });
+});
+
+describe('SaveManager stats', () => {
+  it('returns empty stats when none are stored', () => {
+    const manager = new SaveManager(new MemoryStorage());
+    expect(manager.loadStats()).toEqual(EMPTY_RUN_STATS);
+  });
+
+  it('records a finished run into versioned stats and persists them', () => {
+    const storage = new MemoryStorage();
+    const manager = new SaveManager(storage);
+    manager.recordRun({ outcome: 'completed', difficulty: 0, floor: 7 });
+
+    const raw = storage.raw(STATS_KEY);
+    expect(raw).toBeTruthy();
+    expect(JSON.parse(raw as string).version).toBe(STATS_VERSION);
+
+    const loaded = manager.loadStats();
+    expect(loaded.runs).toBe(1);
+    expect(loaded.completed).toBe(1);
+    expect(loaded.bestFloor).toBe(7);
+  });
+
+  it('migrates legacy stats payloads without loss', () => {
+    const storage = new MemoryStorage();
+    storage.setRaw(STATS_KEY, JSON.stringify({ runs: 5, wins: 2 }));
+    const stats = new SaveManager(storage).loadStats();
+    expect(stats.version).toBe(STATS_VERSION);
+    expect(stats.runs).toBe(5);
+    expect(stats.wins).toBe(2);
+    expect(stats.losses).toBe(0);
+  });
+
+  it('falls back to empty stats on malformed json and storage errors', () => {
+    const storage = new MemoryStorage();
+    storage.setRaw(STATS_KEY, '{broken');
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(new SaveManager(storage).loadStats()).toEqual(EMPTY_RUN_STATS);
+    expect(new SaveManager(throwingStorage).loadStats()).toEqual(EMPTY_RUN_STATS);
     spy.mockRestore();
   });
 });

@@ -7,7 +7,7 @@ import { TRAPS } from '../data/traps';
 import { computeFog, visionRadius } from '../domain/map/fog';
 import { canStep, isExit } from '../domain/map/movement';
 import { GameState } from '../game/GameState';
-import { surfaceOutcome, type RunOutcome } from '../game/results';
+import { buildRunResult, surfaceOutcome, type RunOutcome } from '../game/results';
 import { createBrowserSaveManager, type SaveManager } from '../game/SaveManager';
 import { flowController } from '../machine/flowController';
 import { Tile } from '../procedural/DungeonGenerator';
@@ -285,6 +285,7 @@ export default class GameScene extends Phaser.Scene {
 
   /** End the run: drop the save, notify the flow machine and show results. */
   private finishRun(outcome: RunOutcome): void {
+    this.saveManager?.recordRun(buildRunResult(this.state.toJSON(), outcome));
     this.saveManager?.deleteSave();
     flowController.send({ type: outcome === 'lost' ? 'LOSE' : 'WIN' });
     this.scene.start('ResultsScene', { outcome, state: this.state });

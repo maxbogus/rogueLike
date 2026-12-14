@@ -7,6 +7,14 @@ import {
   START_POSITION,
   type GameStateData,
 } from './GameState';
+import {
+  EMPTY_RUN_STATS,
+  STATS_KEY,
+  migrateStats,
+  recordRun as applyRunToStats,
+  type RecordableRun,
+  type RunStats,
+} from './stats';
 
 export const SAVE_KEY = 'roguelike_save';
 
@@ -134,6 +142,35 @@ export class SaveManager {
     } catch (error) {
       console.error('Failed to delete save:', error);
     }
+  }
+
+  /** Load aggregated cross-run statistics (empty stats when none are saved). */
+  loadStats(): RunStats {
+    try {
+      const raw = this.storage.getItem(STATS_KEY);
+      if (raw === null) {
+        return { ...EMPTY_RUN_STATS };
+      }
+      return migrateStats(JSON.parse(raw));
+    } catch (error) {
+      console.error('Failed to load stats:', error);
+      return { ...EMPTY_RUN_STATS };
+    }
+  }
+
+  saveStats(stats: RunStats): void {
+    try {
+      this.storage.setItem(STATS_KEY, JSON.stringify(stats));
+    } catch (error) {
+      console.error('Failed to save stats:', error);
+    }
+  }
+
+  /** Fold a finished run into persisted stats and return the updated stats. */
+  recordRun(run: RecordableRun): RunStats {
+    const updated = applyRunToStats(this.loadStats(), run);
+    this.saveStats(updated);
+    return updated;
   }
 }
 
