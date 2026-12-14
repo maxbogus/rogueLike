@@ -1,0 +1,149 @@
+import { describe, expect, it } from 'vitest';
+import { FINAL_FLOOR, themeForFloor } from '../../procedural/DungeonGenerator';
+import {
+  ARCHETYPES,
+  ARTIFACTS,
+  FRAGMENTS,
+  HERO,
+  STORY,
+  WORLD_LEVELS,
+  heroNameAt,
+  validateStory,
+  type Story,
+} from './index';
+
+function errorText(story: Story): string {
+  return validateStory(story).errors.join('\n');
+}
+
+function cloneStory(): Story {
+  return JSON.parse(JSON.stringify(STORY)) as Story;
+}
+
+describe('story data', () => {
+  it('has nine world levels for nine floors, the last being the culmination', () => {
+    expect(WORLD_LEVELS).toHaveLength(9);
+    expect(WORLD_LEVELS.map((level) => level.floor)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    const last = WORLD_LEVELS[WORLD_LEVELS.length - 1];
+    expect(last.culmination).toBe(true);
+    expect(last.level).toBe(9);
+  });
+
+  it('has all four archetypes, memory fragments and artifacts', () => {
+    expect(ARCHETYPES.map((archetype) => archetype.id).sort()).toEqual([
+      'appropriator',
+      'escalator',
+      'skeptic',
+      'zen_master',
+    ]);
+    expect(FRAGMENTS.some((fragment) => fragment.id.startsWith('M-'))).toBe(true);
+    expect(FRAGMENTS.some((fragment) => fragment.id.startsWith('F-'))).toBe(true);
+    expect(ARTIFACTS.length).toBeGreaterThan(0);
+  });
+
+  it('aligns world levels with the DungeonGenerator themes', () => {
+    expect(FINAL_FLOOR).toBe(WORLD_LEVELS.length);
+    for (const level of WORLD_LEVELS) {
+      const theme = themeForFloor(level.floor);
+      expect(theme.floor).toBe(level.floor);
+      expect(theme.worldLevel).toBe(level.level);
+      expect(theme.name).toBe(level.title);
+    }
+  });
+
+  it('passes its own validator', () => {
+    expect(validateStory(STORY)).toEqual({ ok: true, errors: [] });
+  });
+});
+
+describe('heroNameAt', () => {
+  it('hides the name before the culmination and reveals it at/after', () => {
+    const hero = { ...HERO, name: 'Алексей' };
+    expect(heroNameAt(hero, 0)).toBe('REDACTED');
+    expect(heroNameAt(hero, 8)).toBe('REDACTED');
+    expect(heroNameAt(hero, 9)).toBe('Алексей');
+    expect(heroNameAt(hero, 12)).toBe('Алексей');
+  });
+
+  it('falls back to REDACTED while the true name is not authored', () => {
+    expect(heroNameAt(HERO, 9)).toBe('REDACTED');
+  });
+});
+
+describe('validateStory', () => {
+  it('rejects a rule revealed before its level', () => {
+    const story = cloneStory();
+    story.levels.find((level) => level.level === 1)!.rulesKnown.push('R-2');
+    const errors = errorText(story);
+    expect(validateStory(story).ok).toBe(false);
+    expect(errors).toMatch(/R-2 is revealed early/);
+  });
+
+  it('rejects an archetype revealed before its level', () => {
+    const story = cloneStory();
+    story.levels.find((level) => level.level === 1)!.archetypes.push('escalator');
+    const errors = errorText(story);
+    expect(validateStory(story).ok).toBe(false);
+    expect(errors).toMatch(/escalator' is revealed early/);
+  });
+
+  it('rejects a memory fragment confirmed before the culmination', () => {
+    const story = cloneStory();
+    story.fragments.find((fragment) => fragment.id === 'M-001')!.confirmedAtLevel = 5;
+    const errors = errorText(story);
+    expect(validateStory(story).ok).toBe(false);
+    expect(errors).toMatch(/M-001.*before culmination/);
+  });
+
+  it('rejects a hero name leaked before the culmination', () => {
+    const story = cloneStory();
+    story.hero = { ...story.hero, name: 'Алексей' };
+    story.levels.find((level) => level.level === 3)!.tone = 'Алексей улыбнулся';
+    const errors = errorText(story);
+    expect(validateStory(story).ok).toBe(false);
+    expect(errors).toMatch(/hero name leaks at level 3/);
+  });
+
+  it('rejects an unknown rule id and a missing culmination', () => {
+    const story = cloneStory();
+    story.levels.find((level) => level.level === 2)!.rulesKnown.push('R-99');
+    story.levels[story.levels.length - 1].culmination = false;
+    const errors = errorText(story);
+    expect(validateStory(story).ok).toBe(false);
+    expect(errors).toMatch(/unknown rule 'R-99'/);
+    expect(errors).toMatch(/exactly one culmination/);
+  });
+
+  it('rejects an invalid fragment id and a mismatched kind', () => {
+    const story = cloneStory();
+    story.fragments.push({
+      id: 'X-1',
+      kind: 'skill',
+      text: 'bad',
+      revealedAtLevel: 0,
+      confirmedAtLevel: 0,
+    });
+    story.fragments.find((fragment) => fragment.id === 'F-001')!.kind = 'memory';
+    const errors = errorText(story);
+    expect(validateStory(story).ok).toBe(false);
+    expect(errors).toMatch(/X-1.*must match M-NNN or F-NNN/);
+    expect(errors).toMatch(/F-001.*skill or emotion/);
+  });
+
+  it('rejects an artifact revealed before its level', () => {
+    const story = cloneStory();
+    story.artifacts.push({
+      id: 'lens',
+      name: 'Линза',
+      type: 'natural',
+      revealedAtLevel: 6,
+      cost: {},
+      beliefActive: true,
+      description: 'x',
+    });
+    story.levels.find((level) => level.level === 2)!.artifacts.push('lens');
+    const errors = errorText(story);
+    expect(validateStory(story).ok).toBe(false);
+    expect(errors).toMatch(/lens' is revealed early/);
+  });
+});
