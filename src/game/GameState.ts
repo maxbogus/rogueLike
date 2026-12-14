@@ -1,9 +1,11 @@
 import { PLAYER } from '../data/entities';
 import { ITEMS, type Visibility } from '../data/items';
+import { RECIPES } from '../data/recipes';
 import { FLOORS_PER_DIFFICULTY, floorsForDifficulty } from '../data/story/tiers';
 import type { Position } from '../domain/entities/Entity';
 import { visibleCells, visionRadius } from '../domain/map/fog';
 import { DungeonGenerator, type GeneratedFloor } from '../procedural/DungeonGenerator';
+import { materializeRecipe } from './materialize';
 
 export const SAVE_VERSION = 4;
 export const DEFAULT_ENERGY = 100;
@@ -338,6 +340,35 @@ export class GameState {
       this.data.inventory.push(previous);
     }
     this.data.equipment[slot] = itemId;
+    return true;
+  }
+
+  /**
+   * Materialize (craft/upgrade) an item: spend integrity and consume the
+   * recipe's sources (world rule R-6). Returns false when the taboo
+   * preconditions fail — a dead hero cannot materialize, and nothing is
+   * created from nothing (R-7).
+   */
+  materialize(recipeId: string): boolean {
+    const recipe = RECIPES[recipeId];
+    if (!recipe) {
+      return false;
+    }
+    const result = materializeRecipe(recipe, {
+      integrity: this.data.integrity,
+      inventory: this.data.inventory,
+    });
+    if (!result.ok) {
+      return false;
+    }
+    this.data.integrity -= result.integritySpent;
+    for (const sourceId of result.consumed) {
+      this.removeOne(sourceId);
+    }
+    this.addToInventory(recipe.produces);
+    if (recipe.autoEquip) {
+      this.equipItem(recipe.produces);
+    }
     return true;
   }
 

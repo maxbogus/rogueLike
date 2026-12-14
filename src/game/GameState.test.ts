@@ -341,3 +341,54 @@ describe('GameState item effects', () => {
     expect(state.energy).toBe(0);
   });
 });
+
+describe('GameState.materialize', () => {
+  it('creates an item by spending integrity and consuming a source', () => {
+    const state = GameState.createNew(1);
+    state.addToInventory('echo_shard');
+    const integrityBefore = state.integrity;
+
+    expect(state.materialize('forge_armor')).toBe(true);
+    expect(state.integrity).toBe(integrityBefore - 4);
+    expect(state.inventory).not.toContain('echo_shard');
+    expect(state.equipment.armor).toBe('armor');
+    expect(state.defence).toBe(PLAYER.stats.defence + 1);
+  });
+
+  it('upgrades an item in place (dagger -> sword) and auto-equips it', () => {
+    const state = GameState.createNew(1);
+    state.addToInventory('dagger');
+    expect(state.attack).toBe(PLAYER.stats.attack);
+
+    expect(state.materialize('sharpen_dagger')).toBe(true);
+    expect(state.equipment.weapon).toBe('sword');
+    expect(state.attack).toBe(PLAYER.stats.attack + 2);
+    expect(state.inventory).not.toContain('dagger');
+    expect(state.inventory).not.toContain('sword');
+  });
+
+  it("enforces the 'no returning the dead' taboo: a dead hero cannot materialize", () => {
+    const state = GameState.createNew(1);
+    state.addToInventory('dagger');
+    state.takeDamage(999);
+    expect(state.isAlive()).toBe(false);
+    expect(state.materialize('sharpen_dagger')).toBe(false);
+    expect(state.attack).toBe(PLAYER.stats.attack);
+  });
+
+  it('returns false for unknown recipes and missing sources', () => {
+    const state = GameState.createNew(1);
+    expect(state.materialize('nope')).toBe(false);
+    expect(state.materialize('sharpen_dagger')).toBe(false);
+  });
+
+  it('never raises integrity and does not resurrect through crafting', () => {
+    const state = GameState.createNew(1);
+    state.addToInventory('dagger');
+    state.takeDamage(5);
+    const before = state.integrity;
+
+    expect(state.materialize('sharpen_dagger')).toBe(true);
+    expect(state.integrity).toBeLessThan(before);
+  });
+});
