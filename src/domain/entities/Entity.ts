@@ -1,5 +1,6 @@
 import {
   threatScore as computeThreatScore,
+  type ActorType,
   type EntityBehavior,
   type EntityConfig,
   type EntityStats,
@@ -28,6 +29,7 @@ export class Entity {
   readonly color: string;
   readonly kind: EntityConfig['kind'];
   readonly faction: Faction;
+  readonly actorType: ActorType;
   readonly relations: Partial<Record<Faction, Relation>>;
   stats: EntityStats;
   behavior: EntityBehavior;
@@ -41,6 +43,7 @@ export class Entity {
     this.color = config.color;
     this.kind = config.kind;
     this.faction = config.faction;
+    this.actorType = config.actorType;
     this.relations = { ...config.relations };
     this.stats = { ...config.stats };
     this.behavior = config.behavior;

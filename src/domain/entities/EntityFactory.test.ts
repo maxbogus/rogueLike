@@ -13,6 +13,7 @@ describe('EntityFactory.create', () => {
     expect(escalator.behavior).toBe(config.behavior);
     expect(escalator.glyph).toBe(config.glyph);
     expect(escalator.faction).toBe(config.faction);
+    expect(escalator.actorType).toBe(config.actorType);
     expect(escalator.position).toEqual({ x: 3, y: 4 });
     expect(escalator.inventory).toEqual([]);
   });
@@ -60,5 +61,11 @@ describe('Entity helpers', () => {
     expect(player.isAlive()).toBe(true);
     player.stats.hp = 0;
     expect(player.isAlive()).toBe(false);
+  });
+
+  it('exposes actorType from the config', () => {
+    expect(EntityFactory.create('escalator').actorType).toBe('irrational');
+    expect(EntityFactory.create('skeptic').actorType).toBe('rule_following');
+    expect(EntityFactory.createPlayer().actorType).toBe('rational');
   });
 });

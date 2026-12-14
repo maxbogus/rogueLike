@@ -19,6 +19,13 @@ export type EntityKind = 'player' | 'monster' | 'npc';
 export type Faction = 'player' | 'monster' | 'npc' | 'zen_master' | 'neutral';
 export type Relation = 'hostile' | 'neutral' | 'friendly';
 export type EntityBehavior = 'idle' | 'wander' | 'hunt' | 'flee';
+/**
+ * Game-theory actor model — how an entity decides in a hostile encounter.
+ * - rational: weighs strength (threatScore), flees when weaker ("weak flees");
+ * - irrational: ignores self-preservation, always fights (escalation);
+ * - rule_following: follows its fixed role/script (behavior) regardless of payoff.
+ */
+export type ActorType = 'rational' | 'irrational' | 'rule_following';
 
 export interface LootTable {
   drops: { itemId: string; weight: number }[];
@@ -39,6 +46,8 @@ export interface EntityConfig {
   stats: EntityStats;
   /** Default behavior when no hostile target is in sight. */
   behavior: EntityBehavior;
+  /** Game-theory decision style for hostile encounters. */
+  actorType: ActorType;
   faction: Faction;
   /** How this entity treats other factions (who it fights / trusts). */
   relations: Partial<Record<Faction, Relation>>;
@@ -71,6 +80,12 @@ export const VALID_BEHAVIORS: ReadonlySet<EntityBehavior> = new Set<EntityBehavi
   'flee',
 ]);
 
+export const VALID_ACTOR_TYPES: ReadonlySet<ActorType> = new Set<ActorType>([
+  'rational',
+  'irrational',
+  'rule_following',
+]);
+
 /**
  * Deterministic "who is stronger" score used by combat/AI to decide who flees.
  * Higher = stronger. Pure function (`books/fiction-book` "cost and risk").
@@ -88,6 +103,7 @@ export const PLAYER: PlayerConfig = {
   kind: 'player',
   stats: { hp: 10, attack: 2, defence: 2, speed: 1 },
   behavior: 'idle',
+  actorType: 'rational',
   faction: 'player',
   relations: { monster: 'hostile' },
   startingInventory: ['memory_fragment'],
@@ -107,6 +123,7 @@ export const ENTITIES: Record<string, EntityConfig> = {
     kind: 'monster',
     stats: { hp: 8, attack: 4, defence: 1, speed: 1 },
     behavior: 'hunt',
+    actorType: 'irrational',
     faction: 'monster',
     relations: { player: 'hostile', npc: 'hostile' },
     spawn: { minFloor: 3, weight: 3, count: 1 },
@@ -120,6 +137,7 @@ export const ENTITIES: Record<string, EntityConfig> = {
     kind: 'monster',
     stats: { hp: 6, attack: 2, defence: 1, speed: 2 },
     behavior: 'wander',
+    actorType: 'rational',
     faction: 'monster',
     relations: { player: 'hostile', npc: 'hostile' },
     spawn: { minFloor: 3, weight: 2, count: 1 },
@@ -133,6 +151,7 @@ export const ENTITIES: Record<string, EntityConfig> = {
     kind: 'monster',
     stats: { hp: 7, attack: 2, defence: 3, speed: 1 },
     behavior: 'wander',
+    actorType: 'rule_following',
     faction: 'monster',
     relations: { player: 'hostile' },
     spawn: { minFloor: 4, weight: 1, count: 1 },
@@ -146,6 +165,7 @@ export const ENTITIES: Record<string, EntityConfig> = {
     kind: 'npc',
     stats: { hp: 12, attack: 0, defence: 4, speed: 1 },
     behavior: 'idle',
+    actorType: 'rule_following',
     faction: 'zen_master',
     relations: { player: 'friendly' },
     tags: ['archetype', 'teacher'],
@@ -160,6 +180,7 @@ export const ENTITIES: Record<string, EntityConfig> = {
     kind: 'npc',
     stats: { hp: 5, attack: 1, defence: 1, speed: 1 },
     behavior: 'wander',
+    actorType: 'rational',
     faction: 'npc',
     relations: { monster: 'hostile' },
     spawn: { minFloor: 2, weight: 3, count: 1 },
@@ -173,6 +194,7 @@ export const ENTITIES: Record<string, EntityConfig> = {
     kind: 'npc',
     stats: { hp: 10, attack: 3, defence: 2, speed: 1 },
     behavior: 'wander',
+    actorType: 'rational',
     faction: 'npc',
     relations: { monster: 'hostile' },
     spawn: { minFloor: 3, weight: 1, count: 1 },
@@ -186,6 +208,7 @@ export const ENTITIES: Record<string, EntityConfig> = {
     kind: 'npc',
     stats: { hp: 3, attack: 0, defence: 0, speed: 2 },
     behavior: 'flee',
+    actorType: 'rule_following',
     faction: 'npc',
     relations: { monster: 'hostile' },
     spawn: { minFloor: 2, weight: 1, count: 1 },
@@ -199,6 +222,7 @@ export const ENTITIES: Record<string, EntityConfig> = {
     kind: 'npc',
     stats: { hp: 4, attack: 1, defence: 2, speed: 0 },
     behavior: 'idle',
+    actorType: 'rule_following',
     faction: 'npc',
     relations: { monster: 'hostile' },
     spawn: { minFloor: 2, weight: 1, count: 1 },
@@ -232,6 +256,9 @@ export function validateEntities(
     if (!VALID_FACTIONS.has(cfg.faction)) errors.push(`${key}: invalid faction '${cfg.faction}'`);
     if (!VALID_BEHAVIORS.has(cfg.behavior)) {
       errors.push(`${key}: invalid behavior '${cfg.behavior}'`);
+    }
+    if (!VALID_ACTOR_TYPES.has(cfg.actorType)) {
+      errors.push(`${key}: invalid actorType '${cfg.actorType}'`);
     }
 
     for (const [faction, relation] of Object.entries(cfg.relations)) {

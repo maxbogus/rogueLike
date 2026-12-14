@@ -78,6 +78,7 @@ describe('validateEntities', () => {
     kind: 'monster',
     stats: { hp: 1, attack: 0, defence: 0, speed: 0 },
     behavior: 'idle',
+    actorType: 'rational',
     faction: 'monster',
     relations: {},
   };
@@ -115,5 +116,12 @@ describe('validateEntities', () => {
     expect(text).toContain('invalid behavior');
     expect(text).toContain('invalid relation faction');
     expect(text).toContain('invalid relation');
+  });
+
+  it('rejects an invalid actorType', () => {
+    const bad = { ...valid, actorType: 'chaotic' } as unknown as EntityConfig;
+    const result = validateEntities({ dummy: bad });
+    expect(result.ok).toBe(false);
+    expect(result.errors.join()).toContain('invalid actorType');
   });
 });
