@@ -4,6 +4,7 @@
  * Domain rule: no Phaser imports (tested in the node environment).
  */
 
+import type { SpawnRule } from './entities';
 import type { ArtifactCost } from './story/types';
 
 export type ItemKind = 'consumable' | 'weapon' | 'armor' | 'artifact';
@@ -24,6 +25,8 @@ export interface ItemConfig {
   color: string;
   kind: ItemKind;
   effect: ItemEffect;
+  /** Spawn rule for deterministic random floor placement (T3.7). */
+  spawn?: SpawnRule;
   /** Passive cost of ownership for artifacts (integrity_drain / energy_drain / visibility). */
   cost?: ArtifactCost;
   description?: string;
@@ -58,6 +61,7 @@ export const ITEMS: Record<string, ItemConfig> = {
     kind: 'consumable',
     effect: { heal: 5 },
     description: 'Восстанавливает 5 целостности.',
+    spawn: { minFloor: 1, weight: 3, count: 1 },
   },
   sword: {
     id: 'sword',
@@ -67,6 +71,7 @@ export const ITEMS: Record<string, ItemConfig> = {
     kind: 'weapon',
     effect: { attackBonus: 2 },
     description: 'Оружие: +2 к атаке.',
+    spawn: { minFloor: 2, weight: 1, count: 1 },
   },
   dagger: {
     id: 'dagger',
@@ -76,6 +81,7 @@ export const ITEMS: Record<string, ItemConfig> = {
     kind: 'weapon',
     effect: { attackBonus: 1 },
     description: 'Оружие: +1 к атаке.',
+    spawn: { minFloor: 1, weight: 2, count: 1 },
   },
   armor: {
     id: 'armor',
@@ -85,6 +91,7 @@ export const ITEMS: Record<string, ItemConfig> = {
     kind: 'armor',
     effect: { defenceBonus: 1 },
     description: 'Броня: +1 к защите.',
+    spawn: { minFloor: 2, weight: 1, count: 1 },
   },
 };
 

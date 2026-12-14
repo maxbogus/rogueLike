@@ -6,6 +6,7 @@ import { TRAPS } from '../data/traps';
 import type { Position } from '../domain/entities/Entity';
 import { visibleCells, visionRadius } from '../domain/map/fog';
 import { DungeonGenerator, type GeneratedFloor } from '../procedural/DungeonGenerator';
+import { spawnFloorItems } from '../procedural/spawn';
 import { materializeRecipe } from './materialize';
 import { isTrapDetected, resolveTrapTrigger, type TrapPlacement, type TrapTrigger } from './traps';
 
@@ -64,7 +65,7 @@ function freshRun(seed: number, floor: number, difficulty: number) {
     currentMap,
     inventory: [...PLAYER.startingInventory],
     equipment: { weapon: null, armor: null },
-    floorItems: [] as FloorItem[],
+    floorItems: spawnFloorItems({ map: currentMap, seed, floor }),
     traps: [] as TrapPlacement[],
     explored: visibleCells(currentMap, currentMap.start, visionRadius(0)),
   };
@@ -462,7 +463,11 @@ export class GameState {
     this.data.currentMap = DungeonGenerator.generate(this.data.seed, this.data.floor, {
       difficulty: this.data.difficulty,
     });
-    this.data.floorItems = [];
+    this.data.floorItems = spawnFloorItems({
+      map: this.data.currentMap,
+      seed: this.data.seed,
+      floor: this.data.floor,
+    });
     this.data.traps = [];
     this.data.position = { ...this.data.currentMap.start };
     this.data.explored = [];

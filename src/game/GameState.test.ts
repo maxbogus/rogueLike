@@ -195,13 +195,14 @@ describe('GameState.currentMap', () => {
 describe('GameState floor items and inventory', () => {
   it('picks up an item from the floor into the inventory', () => {
     const state = GameState.createNew(1);
+    const spawned = state.floorItems.length;
     state.placeItem('potion', state.position);
-    expect(state.floorItems).toHaveLength(1);
+    expect(state.floorItems).toHaveLength(spawned + 1);
 
     const picked = state.pickUpFromFloor();
     expect(picked).toBe('potion');
     expect(state.inventory).toContain('potion');
-    expect(state.floorItems).toHaveLength(0);
+    expect(state.floorItems).toHaveLength(spawned);
   });
 
   it('returns null when there is nothing to pick up', () => {
@@ -271,7 +272,7 @@ describe('GameState floor items and inventory', () => {
     const restored = GameState.fromSave(state.toJSON());
     expect(restored.toJSON()).toEqual(state.toJSON());
     expect(restored.attack).toBe(PLAYER.stats.attack + 2);
-    expect(restored.floorItems).toEqual([{ itemId: 'armor', position: { x: 5, y: 6 } }]);
+    expect(restored.floorItems).toContainEqual({ itemId: 'armor', position: { x: 5, y: 6 } });
   });
 });
 
