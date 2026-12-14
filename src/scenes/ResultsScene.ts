@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { PALETTE } from '../data/palette';
 import { FLOORS_PER_DIFFICULTY } from '../data/story/tiers';
 import { GameState } from '../game/GameState';
 import { buildRunResult, formatRunResult, type RunOutcome } from '../game/results';
@@ -21,11 +22,13 @@ export default class ResultsScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.add.text(400, 40, 'Результаты', { fontSize: '24px', color: '#ffffff' }).setOrigin(0.5);
+    this.add
+      .text(400, 40, 'Результаты', { fontSize: '24px', color: PALETTE.ui.title })
+      .setOrigin(0.5);
     this.add
       .text(400, 160, this.buildLines().join('\n'), {
         fontSize: '16px',
-        color: '#cccccc',
+        color: PALETTE.ui.muted,
         align: 'center',
         lineSpacing: 8,
       })
@@ -34,11 +37,14 @@ export default class ResultsScene extends Phaser.Scene {
     const actions = this.buildActions();
     actions.forEach((action, index) => {
       const label = this.add
-        .text(400, 440 + index * 40, action.label, { fontSize: '18px', color: '#ffffff' })
+        .text(400, 440 + index * 40, action.label, {
+          fontSize: '18px',
+          color: PALETTE.ui.text,
+        })
         .setOrigin(0.5)
         .setInteractive({ useHandCursor: true });
-      label.on('pointerover', () => label.setColor('#ffd54f'));
-      label.on('pointerout', () => label.setColor('#ffffff'));
+      label.on('pointerover', () => label.setColor(PALETTE.ui.accent));
+      label.on('pointerout', () => label.setColor(PALETTE.ui.text));
       label.on('pointerdown', action.run);
     });
 

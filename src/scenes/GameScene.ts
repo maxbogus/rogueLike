@@ -1,5 +1,8 @@
 import Phaser from 'phaser';
+import { hexToNumber } from '../data/contrast';
+import { PLAYER } from '../data/entities';
 import { ITEMS } from '../data/items';
+import { PALETTE, TILE_COLORS, TILE_GLYPHS } from '../data/palette';
 import { computeFog, visionRadius } from '../domain/map/fog';
 import { canStep, isExit } from '../domain/map/movement';
 import { GameState } from '../game/GameState';
@@ -10,10 +13,10 @@ import { Tile } from '../procedural/DungeonGenerator';
 
 const TILE_SIZE = 16;
 
-const TILE_COLORS: Record<Tile, number> = {
-  [Tile.Wall]: 0x1b1b2f,
-  [Tile.Floor]: 0x2e2e4a,
-  [Tile.Stairs]: 0xffd54f,
+const TILE_FILL: Record<Tile, number> = {
+  [Tile.Wall]: hexToNumber(TILE_COLORS[Tile.Wall]),
+  [Tile.Floor]: hexToNumber(TILE_COLORS[Tile.Floor]),
+  [Tile.Stairs]: hexToNumber(TILE_COLORS[Tile.Stairs]),
 };
 
 export default class GameScene extends Phaser.Scene {
@@ -23,6 +26,7 @@ export default class GameScene extends Phaser.Scene {
   private statusText!: Phaser.GameObjects.Text;
   private inventoryText!: Phaser.GameObjects.Text;
   private itemTexts: Phaser.GameObjects.Text[] = [];
+  private stairsText?: Phaser.GameObjects.Text;
   private mapGraphics!: Phaser.GameObjects.Graphics;
   private fogGraphics!: Phaser.GameObjects.Graphics;
 
@@ -34,6 +38,7 @@ export default class GameScene extends Phaser.Scene {
     this.state = data.gameState ?? GameState.createNew(data.seed);
     this.player = undefined;
     this.itemTexts = [];
+    this.stairsText = undefined;
   }
 
   create(): void {
@@ -48,10 +53,13 @@ export default class GameScene extends Phaser.Scene {
     this.spawnPlayer();
 
     const hudY = this.state.currentMap.height * TILE_SIZE + 8;
-    this.statusText = this.add.text(8, hudY, '', { fontSize: '12px', color: '#ffffff' });
+    this.statusText = this.add.text(8, hudY, '', {
+      fontSize: '12px',
+      color: PALETTE.ui.text,
+    });
     this.inventoryText = this.add.text(8, hudY + 16, '', {
       fontSize: '12px',
-      color: '#ffffff',
+      color: PALETTE.ui.text,
       wordWrap: { width: 780 },
     });
     this.renderHud();
@@ -69,10 +77,28 @@ export default class GameScene extends Phaser.Scene {
     this.mapGraphics.clear();
     for (let y = 0; y < map.height; y++) {
       for (let x = 0; x < map.width; x++) {
-        this.mapGraphics.fillStyle(TILE_COLORS[map.tiles[y][x]], 1);
+        this.mapGraphics.fillStyle(TILE_FILL[map.tiles[y][x]], 1);
         this.mapGraphics.fillRect(x * TILE_SIZE, y * TILE_SIZE, TILE_SIZE, TILE_SIZE);
       }
     }
+    this.renderStairsGlyph();
+  }
+
+  /** Draw the stairs glyph so the exit reads clearly on the dim palette. */
+  private renderStairsGlyph(): void {
+    const stairs = this.state.currentMap.stairs;
+    const x = stairs.x * TILE_SIZE + TILE_SIZE / 2;
+    const y = stairs.y * TILE_SIZE + TILE_SIZE / 2;
+    if (this.stairsText) {
+      this.stairsText.setPosition(x, y);
+      return;
+    }
+    this.stairsText = this.add
+      .text(x, y, TILE_GLYPHS[Tile.Stairs], {
+        fontSize: '14px',
+        color: PALETTE.tileGlyph.stairs,
+      })
+      .setOrigin(0.5);
   }
 
   private renderItems(): void {
@@ -86,7 +112,7 @@ export default class GameScene extends Phaser.Scene {
           item.position.x * TILE_SIZE + TILE_SIZE / 2,
           item.position.y * TILE_SIZE + TILE_SIZE / 2,
           config?.glyph ?? '?',
-          { fontSize: '14px', color: config?.color ?? '#ffffff' },
+          { fontSize: '14px', color: config?.color ?? PALETTE.ui.text },
         )
         .setOrigin(0.5);
     });
@@ -107,7 +133,7 @@ export default class GameScene extends Phaser.Scene {
         if (fogState === 'visible') {
           continue;
         }
-        this.fogGraphics.fillStyle(0x000000, fogState === 'hidden' ? 1 : 0.55);
+        this.fogGraphics.fillStyle(hexToNumber(PALETTE.fog), fogState === 'hidden' ? 1 : 0.55);
         this.fogGraphics.fillRect(x * TILE_SIZE, y * TILE_SIZE, TILE_SIZE, TILE_SIZE);
       }
     }
@@ -120,9 +146,9 @@ export default class GameScene extends Phaser.Scene {
       return;
     }
     this.player = this.add
-      .text(pos.x * TILE_SIZE + TILE_SIZE / 2, pos.y * TILE_SIZE + TILE_SIZE / 2, '@', {
+      .text(pos.x * TILE_SIZE + TILE_SIZE / 2, pos.y * TILE_SIZE + TILE_SIZE / 2, PLAYER.glyph, {
         fontSize: '14px',
-        color: '#e6e6e6',
+        color: PLAYER.color,
       })
       .setOrigin(0.5);
   }

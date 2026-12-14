@@ -236,7 +236,7 @@ export const ENTITIES: Record<string, EntityConfig> = {
     id: 'elder',
     name: 'Старик',
     glyph: 'e',
-    color: '#a1887f',
+    color: '#c9b7ad',
     kind: 'npc',
     stats: { hp: 4, attack: 1, defence: 2, speed: 0 },
     behavior: 'idle',
