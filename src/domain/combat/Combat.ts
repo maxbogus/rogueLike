@@ -12,7 +12,9 @@
  * Domain rule: this module must NOT import Phaser (it is tested in the node environment).
  */
 
+import { threatScore } from '../../data/entities';
 import type { Entity } from '../entities/Entity';
+import { CALIBRATED_COMBAT_TUNING, type CombatTuning } from './tuning';
 
 export type CombatIntent = 'fight' | 'flee';
 
@@ -53,31 +55,41 @@ export function isHostile(a: Entity, b: Entity): boolean {
 
 /**
  * Decide whether `self` fights or flees against `foe`, based on its actor model:
- * - rational: fights when at least as strong, flees when weaker ("weak flees");
+ * - rational: flees only when the foe clearly outmatches (tuning.fleeThreshold);
  * - irrational: ignores threat and always fights;
  * - rule_following: follows its role — `hunt` fights, otherwise flees.
  */
-export function decideIntent(self: Entity, foe: Entity): CombatIntent {
+export function decideIntent(
+  self: Entity,
+  foe: Entity,
+  tuning: CombatTuning = CALIBRATED_COMBAT_TUNING,
+): CombatIntent {
   if (self.actorType === 'irrational') {
     return 'fight';
   }
   if (self.actorType === 'rule_following') {
     return self.behavior === 'hunt' ? 'fight' : 'flee';
   }
-  // rational: weigh strength — the weaker side flees.
-  return self.threatScore() >= foe.threatScore() ? 'fight' : 'flee';
+  // rational: weigh strength with tuned weights and flee only past the threshold.
+  const selfThreat = threatScore(self.stats, tuning.weights);
+  const foeThreat = threatScore(foe.stats, tuning.weights);
+  return foeThreat > selfThreat * tuning.fleeThreshold ? 'flee' : 'fight';
 }
 
 /**
  * Resolve a hostile encounter between `a` and `b`: compute both intents and
  * mark every fled entity with `behavior = 'flee'`. Non-hostile pairs do nothing.
  */
-export function resolveEncounter(a: Entity, b: Entity): EncounterResolution {
+export function resolveEncounter(
+  a: Entity,
+  b: Entity,
+  tuning: CombatTuning = CALIBRATED_COMBAT_TUNING,
+): EncounterResolution {
   if (!isHostile(a, b)) {
     return { hostile: false, intents: null, fleers: [] };
   }
-  const intentA = decideIntent(a, b);
-  const intentB = decideIntent(b, a);
+  const intentA = decideIntent(a, b, tuning);
+  const intentB = decideIntent(b, a, tuning);
   const fleers: Entity[] = [];
   if (intentA === 'flee') {
     a.behavior = 'flee';

@@ -3,6 +3,7 @@ import type { EntityConfig } from '../../data/entities';
 import { Entity, type Position } from '../entities/Entity';
 import { EntityFactory } from '../entities/EntityFactory';
 import { computeDamage, decideIntent, isHostile, resolveAttack, resolveEncounter } from './Combat';
+import { CALIBRATED_COMBAT_TUNING, UNCALIBRATED_COMBAT_TUNING } from './tuning';
 
 const ORIGIN: Position = { x: 0, y: 0 };
 
@@ -197,5 +198,26 @@ describe('resolveEncounter — weak flees rule', () => {
     expect(result.hostile).toBe(false);
     expect(result.intents).toBeNull();
     expect(result.fleers).toEqual([]);
+  });
+});
+
+describe('fleeThreshold — rational flees only when clearly outmatched', () => {
+  it('fights a slightly stronger foe below the threshold', () => {
+    const player = EntityFactory.createPlayer();
+    const appropriator = EntityFactory.create('appropriator');
+    expect(decideIntent(player, appropriator)).toBe('fight');
+  });
+
+  it('flees a much stronger foe above the threshold', () => {
+    const player = EntityFactory.createPlayer();
+    const escalator = EntityFactory.create('escalator');
+    expect(decideIntent(player, escalator)).toBe('flee');
+  });
+
+  it('uncalibrated tuning flees at any disadvantage, calibrated fights', () => {
+    const player = EntityFactory.createPlayer();
+    const appropriator = EntityFactory.create('appropriator');
+    expect(decideIntent(player, appropriator, UNCALIBRATED_COMBAT_TUNING)).toBe('flee');
+    expect(decideIntent(player, appropriator, CALIBRATED_COMBAT_TUNING)).toBe('fight');
   });
 });

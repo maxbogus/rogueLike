@@ -86,12 +86,30 @@ export const VALID_ACTOR_TYPES: ReadonlySet<ActorType> = new Set<ActorType>([
   'rule_following',
 ]);
 
+export interface ThreatWeights {
+  attack: number;
+  hp: number;
+  speed: number;
+  defence: number;
+}
+
+/** Default weights reproduce the original formula exactly (all exponents are 1). */
+export const DEFAULT_THREAT_WEIGHTS: ThreatWeights = { attack: 1, hp: 1, speed: 1, defence: 1 };
+
 /**
  * Deterministic "who is stronger" score used by combat/AI to decide who flees.
  * Higher = stronger. Pure function (`books/fiction-book` "cost and risk").
+ * `weights` are exponents: the default (1) reproduces the base formula; the
+ * calibrated weights (< 1) compress the score so small gaps don't force a retreat.
  */
-export const threatScore = (stats: EntityStats): number =>
-  (stats.attack * stats.hp * (1 + stats.speed)) / (stats.defence + 1);
+export const threatScore = (
+  stats: EntityStats,
+  weights: ThreatWeights = DEFAULT_THREAT_WEIGHTS,
+): number =>
+  (Math.pow(stats.attack, weights.attack) *
+    Math.pow(stats.hp, weights.hp) *
+    Math.pow(1 + stats.speed, weights.speed)) /
+  Math.pow(stats.defence + 1, weights.defence);
 
 export const PLAYER_CONFIG_ID = 'protagonist';
 

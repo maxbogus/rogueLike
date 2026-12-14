@@ -7,6 +7,7 @@ import {
   type Faction,
   type PlayerConfig,
   type Relation,
+  type ThreatWeights,
 } from '../../data/entities';
 
 export interface Position {
@@ -59,7 +60,7 @@ export class Entity {
     return this.stats.hp > 0;
   }
 
-  threatScore(): number {
-    return computeThreatScore(this.stats);
+  threatScore(weights?: ThreatWeights): number {
+    return computeThreatScore(this.stats, weights);
   }
 }

@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
+  DEFAULT_THREAT_WEIGHTS,
   ENTITIES,
   PLAYER_CONFIG_ID,
   threatScore,
   validateEntities,
   type EntityConfig,
   type EntityStats,
+  type ThreatWeights,
 } from './entities';
 
 const baseStats: EntityStats = { hp: 10, attack: 2, defence: 2, speed: 1 };
@@ -23,6 +25,22 @@ describe('threatScore', () => {
     const tougher = { ...baseStats, defence: baseStats.defence + 3 };
     expect(threatScore(stronger)).toBeGreaterThan(threatScore(baseStats));
     expect(threatScore(tougher)).toBeLessThan(threatScore(baseStats));
+  });
+});
+
+describe('threatScore weights', () => {
+  it('exposes DEFAULT_THREAT_WEIGHTS that reproduce the original formula', () => {
+    expect(DEFAULT_THREAT_WEIGHTS).toEqual({ attack: 1, hp: 1, speed: 1, defence: 1 });
+    const expected =
+      (baseStats.attack * baseStats.hp * (1 + baseStats.speed)) / (baseStats.defence + 1);
+    expect(threatScore(baseStats, DEFAULT_THREAT_WEIGHTS)).toBe(expected);
+  });
+
+  it('accepts custom weights', () => {
+    const calibrated: ThreatWeights = { attack: 0.5, hp: 0.25, speed: 0.25, defence: 1 };
+    const weighted = threatScore(baseStats, calibrated);
+    expect(weighted).not.toBe(threatScore(baseStats));
+    expect(weighted).toBeGreaterThan(0);
   });
 });
 
