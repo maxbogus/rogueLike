@@ -263,3 +263,33 @@ describe('createBrowserSaveManager', () => {
     expect(createBrowserSaveManager()).toBeUndefined();
   });
 });
+
+describe('SaveManager v6 -> v7 migration', () => {
+  it('fills progression defaults when loading a v6 save', () => {
+    const storage = new MemoryStorage();
+    storage.setRaw(
+      SAVE_KEY,
+      JSON.stringify({
+        version: 6,
+        seed: 2,
+        floor: 2,
+        integrity: 8,
+        energy: 60,
+        awareness: 0,
+        position: { x: 2, y: 2 },
+        inventory: [],
+        traps: [],
+        actors: [],
+        turnsOnFloor: 0,
+        arrivals: 0,
+      }),
+    );
+
+    const data = new SaveManager(storage).load()?.toJSON();
+    expect(data?.version).toBe(SAVE_VERSION);
+    expect(data?.xp).toBe(0);
+    expect(data?.level).toBe(0);
+    expect(data?.traitPoints).toBe(0);
+    expect(data?.traitRanks).toEqual({});
+  });
+});

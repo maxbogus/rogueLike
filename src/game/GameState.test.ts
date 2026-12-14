@@ -5,6 +5,7 @@ import type { Position } from '../domain/entities/Entity';
 import { Tile, type GeneratedFloor } from '../procedural/DungeonGenerator';
 import { monsterArrivalTurn } from '../procedural/spawn';
 import { DEFAULT_ENERGY, GameState, type FloorActor } from './GameState';
+import { xpForNextLevel } from './progression';
 
 describe('GameState.createNew', () => {
   it('initialises fields from player config with a given seed', () => {
@@ -128,7 +129,7 @@ describe('GameState difficulty tiers', () => {
     expect(state.unlockedDifficulty).toBe(1);
     expect(state.floor).toBe(1);
     expect(state.finalFloor).toBe(FLOORS_PER_DIFFICULTY[1]);
-    expect(state.integrity).toBe(PLAYER.stats.hp);
+    expect(state.integrity).toBe(PLAYER.stats.hp + (PLAYER.statGrowth.hp ?? 0));
   });
 
   it('stops unlocking on the final tier', () => {
@@ -856,5 +857,108 @@ describe('GameState loot drops', () => {
     const drop = state.floorItems.find((item) => item.position.x === 5 && item.position.y === 5);
     expect(drop).toBeDefined();
     expect(escalatorLoot).toContain(drop?.itemId);
+  });
+});
+
+describe('GameState progression (XP, levels, traits, tier growth)', () => {
+  it('levels up on the XP threshold, granting a trait point and max integrity', () => {
+    const state = GameState.createNew(1);
+    const threshold = xpForNextLevel(0);
+
+    state.gainXp(threshold);
+
+    expect(state.level).toBe(1);
+    expect(state.xp).toBe(0);
+    expect(state.traitPoints).toBe(1);
+    expect(state.maxIntegrity).toBe(PLAYER.stats.hp + 1);
+    expect(state.integrity).toBe(PLAYER.stats.hp + 1);
+  });
+
+  it('keeps the leftover XP after levelling', () => {
+    const state = GameState.createNew(1);
+    state.gainXp(xpForNextLevel(0) + 3);
+    expect(state.level).toBe(1);
+    expect(state.xp).toBe(3);
+  });
+
+  it('awards XP when a monster dies, not on a surviving hit', () => {
+    const kill = combatState({ x: 2, y: 2 }, [
+      { id: 'escalator', hp: 1, position: { x: 3, y: 2 } },
+    ]);
+    kill.tryAttack(1, 0);
+    expect(ENTITIES.escalator.xp).toBeGreaterThan(0);
+    expect(kill.xp).toBe(ENTITIES.escalator.xp);
+
+    const hit = combatState({ x: 2, y: 2 }, [{ id: 'escalator', hp: 8, position: { x: 3, y: 2 } }]);
+    hit.tryAttack(1, 0);
+    expect(hit.xp).toBe(0);
+  });
+
+  it('chooseTrait spends a point and applies the trait effect', () => {
+    const state = GameState.fromSave({ ...GameState.createNew(1).toJSON(), traitPoints: 1 });
+
+    expect(state.chooseTrait('escalator')).toBe(true);
+    expect(state.attack).toBe(PLAYER.stats.attack + 1);
+    expect(state.traitRanks).toEqual({ escalator: 1 });
+    expect(state.traitPoints).toBe(0);
+  });
+
+  it('refuses to choose without points, past max rank, or for unknown traits', () => {
+    const noPoints = GameState.createNew(1);
+    expect(noPoints.chooseTrait('escalator')).toBe(false);
+
+    const maxed = GameState.fromSave({
+      ...GameState.createNew(1).toJSON(),
+      traitPoints: 10,
+      traitRanks: { escalator: 3 },
+    });
+    expect(maxed.chooseTrait('escalator')).toBe(false);
+    expect(maxed.traitPoints).toBe(10);
+
+    const unknown = GameState.fromSave({ ...GameState.createNew(1).toJSON(), traitPoints: 1 });
+    expect(unknown.chooseTrait('ghost')).toBe(false);
+  });
+
+  it('skeptic grows max integrity and heals the gain', () => {
+    const state = GameState.fromSave({ ...GameState.createNew(1).toJSON(), traitPoints: 1 });
+    const before = state.maxIntegrity;
+
+    expect(state.chooseTrait('skeptic')).toBe(true);
+    expect(state.maxIntegrity).toBe(before + 2);
+    expect(state.integrity).toBe(before + 2);
+  });
+
+  it('zen raises awareness used for trap detection', () => {
+    const base = GameState.createNew(1);
+    const state = GameState.fromSave({
+      ...base.toJSON(),
+      traitPoints: 1,
+      traps: [{ trapId: 'spike_trap', position: { x: 4, y: 4 }, triggered: false }],
+    });
+    expect(state.detectedTraps).toHaveLength(0);
+
+    expect(state.chooseTrait('zen')).toBe(true);
+    expect(state.awareness).toBe(1);
+    expect(state.detectedTraps).toHaveLength(1);
+  });
+
+  it('scales starting stats by difficulty tier (statGrowth)', () => {
+    const tier1 = GameState.createNew(1, 1);
+    expect(tier1.maxIntegrity).toBe(PLAYER.stats.hp + (PLAYER.statGrowth.hp ?? 0));
+    expect(tier1.integrity).toBe(tier1.maxIntegrity);
+    expect(tier1.attack).toBe(PLAYER.stats.attack + (PLAYER.statGrowth.attack ?? 0));
+  });
+
+  it('round-trips progression fields through the save', () => {
+    const state = GameState.createNew(1);
+    state.gainXp(xpForNextLevel(0));
+    state.chooseTrait('skeptic');
+
+    const restored = GameState.fromSave(state.toJSON());
+    expect(restored.level).toBe(1);
+    expect(restored.xp).toBe(0);
+    expect(restored.traitPoints).toBe(0);
+    expect(restored.traitRanks).toEqual({ skeptic: 1 });
+    expect(restored.maxIntegrity).toBe(state.maxIntegrity);
   });
 });

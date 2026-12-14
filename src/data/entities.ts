@@ -78,6 +78,8 @@ export interface EntityConfig {
   /** How this entity treats other factions (who it fights / trusts). */
   relations: Partial<Record<Faction, Relation>>;
   loot?: LootTable;
+  /** Experience awarded when this entity dies (T4.7). */
+  xp?: number;
   spawn?: SpawnRule;
   /** NPC interaction outcome when the hero interacts (T4.4). */
   interaction?: NpcInteraction;
@@ -173,6 +175,7 @@ export const ENTITIES: Record<string, EntityConfig> = {
     faction: 'monster',
     relations: { player: 'hostile', npc: 'hostile' },
     spawn: { minFloor: 3, weight: 3, count: 1 },
+    xp: 5,
     loot: {
       drops: [
         { itemId: 'dagger', weight: 2 },
@@ -193,6 +196,7 @@ export const ENTITIES: Record<string, EntityConfig> = {
     faction: 'monster',
     relations: { player: 'hostile', npc: 'hostile' },
     spawn: { minFloor: 3, weight: 2, count: 1 },
+    xp: 4,
     loot: {
       drops: [
         { itemId: 'echo_shard', weight: 2 },
@@ -213,6 +217,7 @@ export const ENTITIES: Record<string, EntityConfig> = {
     faction: 'monster',
     relations: { player: 'hostile' },
     spawn: { minFloor: 4, weight: 1, count: 1 },
+    xp: 6,
     loot: {
       drops: [
         { itemId: 'potion', weight: 3 },
@@ -339,6 +344,9 @@ export function validateEntities(
     if (cfg.stats.hp <= 0) errors.push(`${key}: hp must be positive`);
     if (cfg.stats.attack < 0 || cfg.stats.defence < 0 || cfg.stats.speed < 0) {
       errors.push(`${key}: stats must not be negative`);
+    }
+    if (cfg.xp !== undefined && cfg.xp < 0) {
+      errors.push(`${key}: xp must not be negative`);
     }
     if (!VALID_FACTIONS.has(cfg.faction)) errors.push(`${key}: invalid faction '${cfg.faction}'`);
     if (!VALID_BEHAVIORS.has(cfg.behavior)) {

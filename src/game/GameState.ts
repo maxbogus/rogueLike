@@ -3,6 +3,7 @@ import { ITEMS, type Visibility } from '../data/items';
 import { RECIPES } from '../data/recipes';
 import { FLOORS_PER_DIFFICULTY, floorsForDifficulty } from '../data/story/tiers';
 import { TRAPS } from '../data/traps';
+import { TRAITS } from '../data/traits';
 import { act } from '../domain/ai/AIBrain';
 import { computeDamage } from '../domain/combat/Combat';
 import type { Entity, Position } from '../domain/entities/Entity';
@@ -19,9 +20,17 @@ import {
   spawnFloorResidents,
 } from '../procedural/spawn';
 import { materializeRecipe } from './materialize';
+import {
+  LEVEL_INTEGRITY_GAIN,
+  awarenessFor,
+  baseAttackFor,
+  baseDefenceFor,
+  maxIntegrityFor,
+  xpForNextLevel,
+} from './progression';
 import { isTrapDetected, resolveTrapTrigger, type TrapPlacement, type TrapTrigger } from './traps';
 
-export const SAVE_VERSION = 6;
+export const SAVE_VERSION = 7;
 export const DEFAULT_ENERGY = 100;
 export const START_POSITION: Position = { x: 1, y: 1 };
 
@@ -109,6 +118,19 @@ function cloneActors(actors: FloorActor[]): FloorActor[] {
   }));
 }
 
+function cloneTraitRanks(ranks: unknown): Record<string, number> {
+  if (!ranks || typeof ranks !== 'object' || Array.isArray(ranks)) {
+    return {};
+  }
+  const result: Record<string, number> = {};
+  for (const [traitId, value] of Object.entries(ranks as Record<string, unknown>)) {
+    if (typeof value === 'number' && value > 0) {
+      result[traitId] = value;
+    }
+  }
+  return result;
+}
+
 function createFloorActor(id: string, position: Position): FloorActor {
   return {
     id,
@@ -135,7 +157,7 @@ function spawnActorsForFloor(map: GeneratedFloor, seed: number, floor: number): 
 function freshRun(seed: number, floor: number, difficulty: number) {
   const currentMap = DungeonGenerator.generate(seed, floor, { difficulty });
   return {
-    integrity: PLAYER.stats.hp,
+    integrity: PLAYER.stats.hp + difficulty * (PLAYER.statGrowth.hp ?? 0),
     energy: DEFAULT_ENERGY,
     awareness: 0,
     floor,
@@ -147,6 +169,10 @@ function freshRun(seed: number, floor: number, difficulty: number) {
     actors: spawnActorsForFloor(currentMap, seed, floor),
     turnsOnFloor: 0,
     arrivals: 0,
+    xp: 0,
+    level: 0,
+    traitPoints: 0,
+    traitRanks: {} as Record<string, number>,
     traps: [] as TrapPlacement[],
     explored: visibleCells(currentMap, currentMap.start, visionRadius(0)),
   };
@@ -176,6 +202,14 @@ export interface GameStateData {
   turnsOnFloor: number;
   /** Monsters that have arrived on the current floor (arrival fires once). */
   arrivals: number;
+  /** Experience toward the next level (T4.7). */
+  xp: number;
+  /** Character level/rank, 0-based (T4.7). */
+  level: number;
+  /** Unspent trait points (T4.7). */
+  traitPoints: number;
+  /** Chosen ranks per trait id (T4.7). */
+  traitRanks: Record<string, number>;
   traps: TrapPlacement[];
   explored: string[];
 }
@@ -239,6 +273,10 @@ export class GameState {
       actors,
       turnsOnFloor: typeof data.turnsOnFloor === 'number' ? data.turnsOnFloor : 0,
       arrivals: typeof data.arrivals === 'number' ? data.arrivals : 0,
+      xp: typeof data.xp === 'number' ? data.xp : 0,
+      level: typeof data.level === 'number' ? data.level : 0,
+      traitPoints: typeof data.traitPoints === 'number' ? data.traitPoints : 0,
+      traitRanks: cloneTraitRanks(data.traitRanks),
       traps: Array.isArray(data.traps) ? cloneTraps(data.traps) : [],
       explored,
     });
@@ -253,6 +291,7 @@ export class GameState {
       equipment: cloneEquipment(this.data.equipment),
       floorItems: cloneFloorItems(this.data.floorItems),
       actors: cloneActors(this.data.actors),
+      traitRanks: cloneTraitRanks(this.data.traitRanks),
       traps: cloneTraps(this.data.traps),
       explored: [...this.data.explored],
     };
@@ -296,7 +335,7 @@ export class GameState {
   }
 
   get awareness(): number {
-    return this.data.awareness;
+    return awarenessFor(this.data);
   }
 
   get explored(): string[] {
@@ -331,20 +370,36 @@ export class GameState {
   get detectedTraps(): TrapPlacement[] {
     return this.traps.filter((trap) => {
       const config = TRAPS[trap.trapId];
-      return config !== undefined && isTrapDetected(config, this.data.awareness);
+      return config !== undefined && isTrapDetected(config, this.awareness);
     });
   }
 
   get maxIntegrity(): number {
-    return PLAYER.stats.hp;
+    return maxIntegrityFor(this.data);
   }
 
   get attack(): number {
-    return PLAYER.stats.attack + this.equipmentBonus('attackBonus');
+    return baseAttackFor(this.data) + this.equipmentBonus('attackBonus');
   }
 
   get defence(): number {
-    return PLAYER.stats.defence + this.equipmentBonus('defenceBonus');
+    return baseDefenceFor(this.data) + this.equipmentBonus('defenceBonus');
+  }
+
+  get xp(): number {
+    return this.data.xp;
+  }
+
+  get level(): number {
+    return this.data.level;
+  }
+
+  get traitPoints(): number {
+    return this.data.traitPoints;
+  }
+
+  get traitRanks(): Record<string, number> {
+    return { ...this.data.traitRanks };
   }
 
   /**
@@ -468,7 +523,7 @@ export class GameState {
       position: { ...actor.position },
     };
     if (killed) {
-      this.dropLoot(actor);
+      this.onActorDeath(actor);
       this.data.actors.splice(index, 1);
     }
     this.tickActors();
@@ -528,7 +583,7 @@ export class GameState {
       if (next.hp > 0) {
         survivors.push(next);
       } else {
-        this.dropLoot(next);
+        this.onActorDeath(next);
       }
     });
     this.data.actors = survivors;
@@ -547,6 +602,45 @@ export class GameState {
       this.placeItem(itemId, actor.position);
     }
     return itemId;
+  }
+
+  /** Death hook: roll loot and award the monster's XP (T4.6/T4.7). */
+  private onActorDeath(actor: FloorActor): void {
+    this.dropLoot(actor);
+    this.gainXp(ENTITIES[actor.id]?.xp ?? 0);
+  }
+
+  /** Grant XP, levelling up (and granting a trait point) while the threshold is met. */
+  gainXp(amount: number): void {
+    if (!(amount > 0)) {
+      return;
+    }
+    this.data.xp += amount;
+    while (this.data.xp >= xpForNextLevel(this.data.level)) {
+      this.data.xp -= xpForNextLevel(this.data.level);
+      this.data.level += 1;
+      this.data.traitPoints += 1;
+      this.data.integrity = Math.min(this.maxIntegrity, this.data.integrity + LEVEL_INTEGRITY_GAIN);
+    }
+  }
+
+  /** Spend a trait point on `traitId` (once per rank up to its max, T4.7). */
+  chooseTrait(traitId: string): boolean {
+    const trait = TRAITS[traitId];
+    if (!trait || this.data.traitPoints <= 0) {
+      return false;
+    }
+    const current = this.data.traitRanks[traitId] ?? 0;
+    if (current >= trait.maxRank) {
+      return false;
+    }
+    this.data.traitRanks[traitId] = current + 1;
+    this.data.traitPoints -= 1;
+    const growth = trait.effect.maxIntegrity ?? 0;
+    if (growth > 0) {
+      this.data.integrity = Math.min(this.maxIntegrity, this.data.integrity + growth);
+    }
+    return true;
   }
 
   /** Keep an actor out of cells already taken (hero or another actor). */

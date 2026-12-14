@@ -6,10 +6,10 @@
  * integrity is a `lost`. Domain rule: no Phaser imports (tested in node).
  */
 
-import { PLAYER } from '../data/entities';
 import { ITEMS } from '../data/items';
 import { FLOORS_PER_DIFFICULTY, floorsForDifficulty } from '../data/story/tiers';
 import type { Equipment, GameStateData } from './GameState';
+import { maxIntegrityFor } from './progression';
 
 export type RunOutcome = 'won' | 'completed' | 'lost';
 
@@ -45,7 +45,7 @@ export function buildRunResult(state: GameStateData, outcome: RunOutcome): RunRe
     floor: state.floor,
     finalFloor: floorsForDifficulty(state.difficulty),
     integrity: state.integrity,
-    maxIntegrity: PLAYER.stats.hp,
+    maxIntegrity: maxIntegrityFor(state),
     inventory: [...state.inventory],
     equipment: { weapon: state.equipment.weapon, armor: state.equipment.armor },
   };

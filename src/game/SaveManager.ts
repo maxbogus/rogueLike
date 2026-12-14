@@ -83,6 +83,17 @@ const MIGRATIONS: Record<number, Migration> = {
     turnsOnFloor: typeof data.turnsOnFloor === 'number' ? data.turnsOnFloor : 0,
     arrivals: typeof data.arrivals === 'number' ? data.arrivals : 0,
   }),
+  6: (data) => ({
+    ...data,
+    version: 7,
+    xp: typeof data.xp === 'number' ? data.xp : 0,
+    level: typeof data.level === 'number' ? data.level : 0,
+    traitPoints: typeof data.traitPoints === 'number' ? data.traitPoints : 0,
+    traitRanks:
+      data.traitRanks && typeof data.traitRanks === 'object' && !Array.isArray(data.traitRanks)
+        ? data.traitRanks
+        : {},
+  }),
 };
 
 /** Bring an arbitrary persisted payload up to the current save version. */

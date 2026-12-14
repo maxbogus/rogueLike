@@ -53,3 +53,6 @@ yarn format:check   # prettier --check .
   цель, монстры бьют и игрока, и NPC); занятые клетки не перекрываются.
 - Дроп: гибель монстра детерминированно роняет предмет из его `loot` (клетка гибели,
   `floorItems`); бросок — `rollLoot` в `src/procedural/loot.ts` от seed+floor+turn+actor.
+- Прокачка (T4.7): убийство даёт XP (`xp` у монстров), порог → уровень (+макс. целостность,
+  +1 очко трейта). Трейты — `src/data/traits.ts` (1-3 ранга), выбор `GameState.chooseTrait`
+  (клавиши Z/X/C/V); `PLAYER.statGrowth` масштабирует старт по тирам; `SAVE_VERSION` 7.

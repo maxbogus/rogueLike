@@ -4,9 +4,11 @@ import { ENTITIES, PLAYER } from '../data/entities';
 import { ITEMS } from '../data/items';
 import { PALETTE, TILE_COLORS, TILE_GLYPHS } from '../data/palette';
 import { TRAPS } from '../data/traps';
+import { TRAITS } from '../data/traits';
 import { computeFog, visionRadius } from '../domain/map/fog';
 import { canStep, isExit } from '../domain/map/movement';
 import { GameState } from '../game/GameState';
+import { xpForNextLevel } from '../game/progression';
 import { buildRunResult, surfaceOutcome, type RunOutcome } from '../game/results';
 import { createBrowserSaveManager, type SaveManager } from '../game/SaveManager';
 import { flowController } from '../machine/flowController';
@@ -212,14 +214,21 @@ export default class GameScene extends Phaser.Scene {
   private renderHud(): void {
     const equipped = this.state.equipment;
     const theme = this.state.currentMap.theme;
+    const level = `ур.${this.state.level} xp ${this.state.xp}/${xpForNextLevel(this.state.level)}${
+      this.state.traitPoints > 0 ? ` ★${this.state.traitPoints}` : ''
+    }`;
     this.statusText.setText(
-      `забег ${this.state.difficulty + 1}  этаж ${this.state.floor}/${this.state.finalFloor} — ${theme.name}  integrity ${this.state.integrity}/${this.state.maxIntegrity}  energy ${this.state.energy}  vis ${this.state.visibility}  atk ${this.state.attack}  def ${this.state.defence}  weapon ${equipped.weapon ?? '-'}  armor ${equipped.armor ?? '-'}`,
+      `забег ${this.state.difficulty + 1}  этаж ${this.state.floor}/${this.state.finalFloor} — ${theme.name}  integrity ${this.state.integrity}/${this.state.maxIntegrity}  ${level}  energy ${this.state.energy}  vis ${this.state.visibility}  atk ${this.state.attack}  def ${this.state.defence}  weapon ${equipped.weapon ?? '-'}  armor ${equipped.armor ?? '-'}`,
     );
     const items = this.state.inventory
       .map((id, index) => `${index + 1}:${ITEMS[id]?.name ?? id}`)
       .join('  ');
+    const traitHint =
+      this.state.traitPoints > 0
+        ? `  Трейт: [Z]${TRAITS.skeptic.name} [X]${TRAITS.escalator.name} [C]${TRAITS.appropriator.name} [V]${TRAITS.zen.name}`
+        : '';
     this.inventoryText.setText(
-      `Инвентарь: ${items || '(пусто)'}  [E] поднять  [Пробел] взаимодействовать  [в монстра] удар  [1-9] использовать/надеть`,
+      `Инвентарь: ${items || '(пусто)'}  [E] поднять  [Пробел] взаимодействовать  [в монстра] удар  [1-9] использовать/надеть${traitHint}`,
     );
   }
 
@@ -231,6 +240,14 @@ export default class GameScene extends Phaser.Scene {
       this.tryInteract();
     } else if (key === 't') {
       this.openDialogue();
+    } else if (key === 'z') {
+      this.tryChooseTrait('skeptic');
+    } else if (key === 'x') {
+      this.tryChooseTrait('escalator');
+    } else if (key === 'c') {
+      this.tryChooseTrait('appropriator');
+    } else if (key === 'v') {
+      this.tryChooseTrait('zen');
     } else if (key >= '1' && key <= '9') {
       this.useOrEquip(Number(key) - 1);
     }
@@ -251,6 +268,17 @@ export default class GameScene extends Phaser.Scene {
     } else {
       this.showMessage(result.lines.join(' '));
     }
+  }
+
+  private tryChooseTrait(traitId: string): void {
+    const trait = TRAITS[traitId];
+    if (!trait || !this.state.chooseTrait(traitId)) {
+      return;
+    }
+    this.persist();
+    this.renderHud();
+    const rank = this.state.traitRanks[traitId] ?? 0;
+    this.showMessage(`Трейт: ${trait.name} (ранг ${rank}/${trait.maxRank}).`);
   }
 
   private showMessage(text: string): void {
@@ -296,6 +324,7 @@ export default class GameScene extends Phaser.Scene {
 
     const integrityBefore = this.state.integrity;
     const arrivalsBefore = this.state.arrivals;
+    const levelBefore = this.state.level;
     const target = { x: this.state.position.x + dx, y: this.state.position.y + dy };
 
     const attack = this.state.tryAttack(dx, dy);
@@ -311,16 +340,20 @@ export default class GameScene extends Phaser.Scene {
     }
 
     const hurt = integrityBefore - this.state.integrity;
+    const levelUp =
+      this.state.level > levelBefore ? ` Новый уровень ${this.state.level}: +1 очко трейта!` : '';
     if (attack) {
       const name = ENTITIES[attack.actorId]?.name ?? attack.actorId;
       const base = attack.killed ? `${name} повержен.` : `Удар по ${name}: −${attack.damage} HP.`;
-      this.showMessage(hurt > 0 ? `${base} Ты получил ${hurt} урона.` : base);
+      this.showMessage(`${base}${hurt > 0 ? ` Ты получил ${hurt} урона.` : ''}${levelUp}`);
       return;
     }
     if (this.state.arrivals > arrivalsBefore) {
-      this.showMessage('Монстр пришёл на этаж!');
+      this.showMessage(`Монстр пришёл на этаж!${levelUp}`);
     } else if (hurt > 0) {
-      this.showMessage(`Ты получил ${hurt} урона.`);
+      this.showMessage(`Ты получил ${hurt} урона.${levelUp}`);
+    } else if (levelUp) {
+      this.showMessage(levelUp.trim());
     }
     if (isExit(map, this.state.position)) {
       this.onExit();
