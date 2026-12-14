@@ -54,11 +54,11 @@ export default class MenuScene extends Phaser.Scene {
         return;
       }
       flowController.send({ type: 'START', gameState: loaded });
-      this.scene.start('GameScene', { gameState: loaded });
+      this.scene.start('StoryScene', { gameState: loaded });
       return;
     }
     const gameState = GameState.createNew();
     flowController.send({ type: 'START', gameState });
-    this.scene.start('GameScene', { gameState });
+    this.scene.start('StoryScene', { gameState });
   }
 }

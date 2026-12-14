@@ -195,9 +195,16 @@ export default class GameScene extends Phaser.Scene {
     const key = event.key.toLowerCase();
     if (key === 'e') {
       this.tryPickUp();
+    } else if (key === 't') {
+      this.openDialogue();
     } else if (key >= '1' && key <= '9') {
       this.useOrEquip(Number(key) - 1);
     }
+  }
+
+  private openDialogue(): void {
+    flowController.send({ type: 'DIALOGUE' });
+    this.scene.start('DialogueScene', { gameState: this.state });
   }
 
   private tryPickUp(): void {

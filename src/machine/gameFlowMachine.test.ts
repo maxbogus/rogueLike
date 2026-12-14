@@ -9,19 +9,44 @@ describe('gameFlowMachine transitions', () => {
     expect(actor.getSnapshot().value).toBe('menu');
   });
 
-  it('runs menu -> game -> results on START then WIN', () => {
+  it('runs menu -> story -> game on START then CONTINUE', () => {
     const actor = createActor(gameFlowMachine).start();
     actor.send({ type: 'START' });
+    expect(actor.getSnapshot().value).toBe('story');
+    actor.send({ type: 'CONTINUE' });
     expect(actor.getSnapshot().value).toBe('game');
+  });
 
+  it('runs game -> results on WIN', () => {
+    const actor = createActor(gameFlowMachine).start();
+    actor.send({ type: 'START' });
+    actor.send({ type: 'CONTINUE' });
     actor.send({ type: 'WIN' });
     expect(actor.getSnapshot().value).toBe('results');
     expect(actor.getSnapshot().context.outcome).toBe('won');
   });
 
+  it('opens a dialogue from the story and continues to the game', () => {
+    const actor = createActor(gameFlowMachine).start();
+    actor.send({ type: 'START' });
+    actor.send({ type: 'DIALOGUE' });
+    expect(actor.getSnapshot().value).toBe('dialogue');
+    actor.send({ type: 'CONTINUE' });
+    expect(actor.getSnapshot().value).toBe('game');
+  });
+
+  it('opens a dialogue from the game', () => {
+    const actor = createActor(gameFlowMachine).start();
+    actor.send({ type: 'START' });
+    actor.send({ type: 'CONTINUE' });
+    actor.send({ type: 'DIALOGUE' });
+    expect(actor.getSnapshot().value).toBe('dialogue');
+  });
+
   it('marks a loss on LOSE', () => {
     const actor = createActor(gameFlowMachine).start();
     actor.send({ type: 'START' });
+    actor.send({ type: 'CONTINUE' });
     actor.send({ type: 'LOSE' });
     expect(actor.getSnapshot().value).toBe('results');
     expect(actor.getSnapshot().context.outcome).toBe('lost');
@@ -30,6 +55,7 @@ describe('gameFlowMachine transitions', () => {
   it('retries from results back to game and clears the outcome', () => {
     const actor = createActor(gameFlowMachine).start();
     actor.send({ type: 'START' });
+    actor.send({ type: 'CONTINUE' });
     actor.send({ type: 'LOSE' });
     actor.send({ type: 'RETRY' });
     expect(actor.getSnapshot().value).toBe('game');
@@ -39,10 +65,19 @@ describe('gameFlowMachine transitions', () => {
   it('returns to the menu via TO_MENU', () => {
     const actor = createActor(gameFlowMachine).start();
     actor.send({ type: 'START' });
+    actor.send({ type: 'CONTINUE' });
     actor.send({ type: 'WIN' });
     actor.send({ type: 'TO_MENU' });
     expect(actor.getSnapshot().value).toBe('menu');
     expect(actor.getSnapshot().context.outcome).toBeNull();
+  });
+
+  it('returns to the menu from the story screen via TO_MENU', () => {
+    const actor = createActor(gameFlowMachine).start();
+    actor.send({ type: 'START' });
+    expect(actor.getSnapshot().value).toBe('story');
+    actor.send({ type: 'TO_MENU' });
+    expect(actor.getSnapshot().value).toBe('menu');
   });
 
   it('stores the game state passed on START and resets outcome', () => {
@@ -73,6 +108,7 @@ describe('gameFlowMachine side effects', () => {
     try {
       const actor = createActor(gameFlowMachine).start();
       actor.send({ type: 'START' });
+      actor.send({ type: 'CONTINUE' });
       actor.send({ type: 'WIN' });
       actor.send({ type: 'TO_MENU' });
 

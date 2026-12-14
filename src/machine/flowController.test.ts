@@ -9,9 +9,11 @@ describe('FlowController', () => {
     expect(flow.outcome).toBeNull();
   });
 
-  it('walks menu -> game -> results on START then WIN', () => {
+  it('walks menu -> story -> game -> results', () => {
     const flow = new FlowController();
     flow.send({ type: 'START' });
+    expect(flow.state).toBe('story');
+    flow.send({ type: 'CONTINUE' });
     expect(flow.state).toBe('game');
     flow.send({ type: 'WIN' });
     expect(flow.state).toBe('results');
@@ -21,11 +23,21 @@ describe('FlowController', () => {
   it('marks a loss and returns to the menu', () => {
     const flow = new FlowController();
     flow.send({ type: 'START' });
+    flow.send({ type: 'CONTINUE' });
     flow.send({ type: 'LOSE' });
     expect(flow.state).toBe('results');
     expect(flow.outcome).toBe('lost');
     flow.send({ type: 'TO_MENU' });
     expect(flow.state).toBe('menu');
+  });
+
+  it('opens a dialogue and comes back to the game', () => {
+    const flow = new FlowController();
+    flow.send({ type: 'START' });
+    flow.send({ type: 'DIALOGUE' });
+    expect(flow.state).toBe('dialogue');
+    flow.send({ type: 'CONTINUE' });
+    expect(flow.state).toBe('game');
   });
 
   it('stores the game state passed with START', () => {

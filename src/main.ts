@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { PALETTE } from './data/palette';
-import { MenuScene, GameScene, ResultsScene, HelpScene } from './scenes';
+import { MenuScene, StoryScene, DialogueScene, GameScene, ResultsScene, HelpScene } from './scenes';
 
 const config: Phaser.Types.Core.GameConfig = {
   type: Phaser.AUTO,
@@ -8,7 +8,7 @@ const config: Phaser.Types.Core.GameConfig = {
   height: 600,
   parent: 'game-container',
   backgroundColor: PALETTE.background,
-  scene: [MenuScene, GameScene, ResultsScene, HelpScene],
+  scene: [MenuScene, StoryScene, DialogueScene, GameScene, ResultsScene, HelpScene],
   physics: {
     default: 'arcade',
     arcade: { gravity: { x: 0, y: 0 }, debug: false },

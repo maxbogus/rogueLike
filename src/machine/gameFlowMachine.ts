@@ -17,12 +17,14 @@ export interface GameFlowContext {
 
 export type GameFlowEvent =
   | { type: 'START'; gameState?: GameState }
+  | { type: 'CONTINUE' }
+  | { type: 'DIALOGUE' }
   | { type: 'RETRY' }
   | { type: 'WIN' }
   | { type: 'LOSE' }
   | { type: 'TO_MENU' };
 
-export type GameFlowState = 'menu' | 'game' | 'results';
+export type GameFlowState = 'menu' | 'story' | 'dialogue' | 'game' | 'results';
 
 export const gameFlowMachine = setup({
   types: {
@@ -47,7 +49,20 @@ export const gameFlowMachine = setup({
   states: {
     menu: {
       on: {
-        START: { target: 'game', actions: 'setGameState' },
+        START: { target: 'story', actions: 'setGameState' },
+      },
+    },
+    story: {
+      on: {
+        CONTINUE: { target: 'game' },
+        DIALOGUE: { target: 'dialogue' },
+        TO_MENU: { target: 'menu', actions: 'clearOutcome' },
+      },
+    },
+    dialogue: {
+      on: {
+        CONTINUE: { target: 'game' },
+        TO_MENU: { target: 'menu', actions: 'clearOutcome' },
       },
     },
     game: {
@@ -55,6 +70,7 @@ export const gameFlowMachine = setup({
         WIN: { target: 'results', actions: 'markWon' },
         LOSE: { target: 'results', actions: 'markLost' },
         RETRY: { target: 'game', actions: 'clearOutcome' },
+        DIALOGUE: { target: 'dialogue' },
         TO_MENU: { target: 'menu', actions: 'clearOutcome' },
       },
     },
