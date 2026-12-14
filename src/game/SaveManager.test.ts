@@ -124,6 +124,30 @@ describe('SaveManager', () => {
     expect(data?.equipment).toEqual({ weapon: null, armor: null });
     expect(data?.floorItems).toEqual([]);
     expect(data?.integrity).toBe(7);
+    expect(data?.difficulty).toBe(0);
+    expect(data?.unlockedDifficulty).toBe(0);
+  });
+
+  it('migrates a v3 save to the current version with default difficulty tiers', () => {
+    const storage = new MemoryStorage();
+    storage.setRaw(
+      SAVE_KEY,
+      JSON.stringify({
+        version: 3,
+        seed: 2,
+        floor: 5,
+        integrity: 6,
+        energy: 40,
+        awareness: 2,
+        position: { x: 3, y: 3 },
+        inventory: [],
+      }),
+    );
+
+    const data = new SaveManager(storage).load()?.toJSON();
+    expect(data?.version).toBe(SAVE_VERSION);
+    expect(data?.difficulty).toBe(0);
+    expect(data?.unlockedDifficulty).toBe(0);
   });
 
   it('returns null on malformed json', () => {

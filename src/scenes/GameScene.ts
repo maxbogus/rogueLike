@@ -130,7 +130,7 @@ export default class GameScene extends Phaser.Scene {
     const equipped = this.state.equipment;
     const theme = this.state.currentMap.theme;
     this.statusText.setText(
-      `этаж ${this.state.floor} — ${theme.name}  integrity ${this.state.integrity}/${this.state.maxIntegrity}  energy ${this.state.energy}  vis ${this.state.visibility}  atk ${this.state.attack}  def ${this.state.defence}  weapon ${equipped.weapon ?? '-'}  armor ${equipped.armor ?? '-'}`,
+      `забег ${this.state.difficulty + 1}  этаж ${this.state.floor}/${this.state.finalFloor} — ${theme.name}  integrity ${this.state.integrity}/${this.state.maxIntegrity}  energy ${this.state.energy}  vis ${this.state.visibility}  atk ${this.state.attack}  def ${this.state.defence}  weapon ${equipped.weapon ?? '-'}  armor ${equipped.armor ?? '-'}`,
     );
     const items = this.state.inventory
       .map((id, index) => `${index + 1}:${ITEMS[id]?.name ?? id}`)
@@ -190,21 +190,31 @@ export default class GameScene extends Phaser.Scene {
     }
   }
 
-  /**
-   * Stairs either descend to the next floor (redrawing map, fog and HUD) or,
-   * on the final floor, finish the run through the game-flow machine.
-   */
-  private onExit(): void {
-    if (this.state.isFinalFloor()) {
-      this.sendFlow?.({ type: 'WIN' });
-      this.scene.start('ResultsScene');
-      return;
-    }
-    this.state.descend();
+  /** Redraw everything after the floor or difficulty changed. */
+  private redrawScene(): void {
     this.drawMap();
     this.renderItems();
     this.renderFog();
     this.spawnPlayer();
     this.renderHud();
+  }
+
+  /**
+   * Stairs climb up toward the surface: on the surface of a non-final tier the
+   * next difficulty tier unlocks and starts; on the final tier the run wins.
+   */
+  private onExit(): void {
+    if (!this.state.isFinalFloor()) {
+      this.state.ascend();
+      this.redrawScene();
+      return;
+    }
+    if (this.state.isFinalDifficulty()) {
+      this.sendFlow?.({ type: 'WIN' });
+      this.scene.start('ResultsScene');
+      return;
+    }
+    this.state.beginNextDifficulty();
+    this.redrawScene();
   }
 }

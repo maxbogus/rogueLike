@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Position } from '../domain/entities/Entity';
 import {
   DungeonGenerator,
-  FINAL_FLOOR,
+  THEME_CYCLE_LENGTH,
   Tile,
   themeForFloor,
   type GeneratedFloor,
@@ -96,8 +96,9 @@ describe('themeForFloor', () => {
     expect(themeForFloor(9)).toEqual({ floor: 9, worldLevel: 9, name: 'Имя' });
   });
 
-  it('clamps out-of-range floors to the first/last theme', () => {
+  it('clamps non-positive floors and cycles beyond the cycle length', () => {
     expect(themeForFloor(0).name).toBe('Поток');
+    expect(themeForFloor(10).name).toBe('Поток');
     expect(themeForFloor(99).name).toBe('Имя');
   });
 
@@ -108,8 +109,8 @@ describe('themeForFloor', () => {
 });
 
 describe('floor progression', () => {
-  it('exposes the final floor matching the theme count', () => {
-    expect(FINAL_FLOOR).toBe(9);
+  it('exposes the theme cycle length', () => {
+    expect(THEME_CYCLE_LENGTH).toBe(9);
   });
 
   it('drives the room budget from the floor difficulty', () => {

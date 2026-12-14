@@ -1,7 +1,8 @@
 import { STORY } from './story';
+import { isPrime } from './tiers';
 import {
-  CULMINATION_LEVEL,
   FRAGMENT_ID_PATTERN,
+  MAX_WORLD_LEVEL,
   VALID_ARCHETYPE_IDS,
   VALID_ARTIFACT_TYPES,
   type MemoryFragment,
@@ -15,7 +16,7 @@ export interface ValidationResult {
 
 const TOTAL_LEVELS = 9;
 
-/** The story must have 9 strictly-ordered levels; the culmination is the last. */
+/** Nine ordered theme levels (the floor theme cycle). */
 function validateLevels(story: Story): string[] {
   const errors: string[] = [];
   const { levels } = story;
@@ -35,18 +36,6 @@ function validateLevels(story: Story): string[] {
       errors.push(`level ${current.level}: must increase after level ${prev.level}`);
     }
   }
-  const culminations = levels.filter((level) => level.culmination);
-  if (culminations.length !== 1) {
-    errors.push(`expected exactly one culmination level, got ${culminations.length}`);
-    return errors;
-  }
-  const culmination = culminations[0];
-  if (culmination !== levels[levels.length - 1]) {
-    errors.push('culmination must be the last world level');
-  }
-  if (culmination.level !== CULMINATION_LEVEL) {
-    errors.push(`culmination level must be ${CULMINATION_LEVEL}, got ${culmination.level}`);
-  }
   return errors;
 }
 
@@ -54,18 +43,15 @@ function validateLevels(story: Story): string[] {
 function validateRules(story: Story): string[] {
   const errors: string[] = [];
   const ruleById = new Map(story.rules.map((rule) => [rule.id, rule]));
-
   for (const rule of story.rules) {
-    if (rule.revealedAtLevel < 0 || rule.revealedAtLevel > CULMINATION_LEVEL) {
+    if (rule.revealedAtLevel < 0 || rule.revealedAtLevel > MAX_WORLD_LEVEL) {
       errors.push(`rule ${rule.id}: revealedAtLevel ${rule.revealedAtLevel} out of range`);
     }
   }
-
   const first = story.levels[0];
   if (first && first.rulesKnown.length > 0) {
     errors.push(`level ${first.level}: no rules may be known at level 0`);
   }
-
   for (const level of story.levels) {
     for (const ruleId of level.rulesKnown) {
       const rule = ruleById.get(ruleId);
@@ -80,14 +66,12 @@ function validateRules(story: Story): string[] {
       }
     }
   }
-
   for (const rule of story.rules) {
     const atLevel = story.levels.find((level) => level.level === rule.revealedAtLevel);
     if (!atLevel || !atLevel.rulesKnown.includes(rule.id)) {
       errors.push(`rule ${rule.id}: not disclosed at its level ${rule.revealedAtLevel}`);
     }
   }
-
   for (let i = 1; i < story.levels.length; i++) {
     const prev = story.levels[i - 1];
     const current = story.levels[i];
@@ -103,12 +87,11 @@ function validateRules(story: Story): string[] {
 function validateArchetypes(story: Story): string[] {
   const errors: string[] = [];
   const archetypeById = new Map(story.archetypes.map((archetype) => [archetype.id, archetype]));
-
   for (const archetype of story.archetypes) {
     if (!VALID_ARCHETYPE_IDS.has(archetype.id)) {
       errors.push(`archetype '${archetype.id}': invalid id`);
     }
-    if (archetype.revealedAtLevel < 0 || archetype.revealedAtLevel > CULMINATION_LEVEL) {
+    if (archetype.revealedAtLevel < 0 || archetype.revealedAtLevel > MAX_WORLD_LEVEL) {
       errors.push(
         `archetype '${archetype.id}': revealedAtLevel ${archetype.revealedAtLevel} out of range`,
       );
@@ -119,7 +102,6 @@ function validateArchetypes(story: Story): string[] {
       errors.push(`archetype '${id}': missing from registry`);
     }
   }
-
   for (const level of story.levels) {
     for (const id of level.archetypes) {
       const archetype = archetypeById.get(id);
@@ -149,7 +131,7 @@ function checkFragmentDef(fragment: MemoryFragment): string[] {
   if (!isMemory && fragment.kind === 'memory') {
     errors.push(`fragment '${fragment.id}': F-* must be a skill or emotion`);
   }
-  if (fragment.revealedAtLevel < 0 || fragment.revealedAtLevel > CULMINATION_LEVEL) {
+  if (fragment.revealedAtLevel < 0 || fragment.revealedAtLevel > MAX_WORLD_LEVEL) {
     errors.push(
       `fragment '${fragment.id}': revealedAtLevel ${fragment.revealedAtLevel} out of range`,
     );
@@ -157,7 +139,7 @@ function checkFragmentDef(fragment: MemoryFragment): string[] {
   if (
     fragment.kind === 'memory' &&
     fragment.confirmedAtLevel !== null &&
-    fragment.confirmedAtLevel < CULMINATION_LEVEL
+    fragment.confirmedAtLevel < MAX_WORLD_LEVEL
   ) {
     errors.push(
       `fragment '${fragment.id}': memory confirmed at level ${fragment.confirmedAtLevel} before culmination`,
@@ -207,7 +189,7 @@ function validateArtifacts(story: Story): string[] {
     if (!VALID_ARTIFACT_TYPES.has(artifact.type)) {
       errors.push(`artifact '${artifact.id}': invalid type '${artifact.type}'`);
     }
-    if (artifact.revealedAtLevel < 0 || artifact.revealedAtLevel > CULMINATION_LEVEL) {
+    if (artifact.revealedAtLevel < 0 || artifact.revealedAtLevel > MAX_WORLD_LEVEL) {
       errors.push(
         `artifact '${artifact.id}': revealedAtLevel ${artifact.revealedAtLevel} out of range`,
       );
@@ -230,20 +212,66 @@ function validateArtifacts(story: Story): string[] {
   return errors;
 }
 
-/** The name is hidden until the culmination and never leaks into earlier levels. */
+/** Difficulty tiers: sequential, prime floor counts, one final tier, gated revelations. */
+function validateTiers(story: Story): string[] {
+  const errors: string[] = [];
+  const { tiers, revelations } = story;
+  if (tiers.length === 0) {
+    errors.push('expected at least one difficulty tier');
+    return errors;
+  }
+  const revelationById = new Map(revelations.map((rev) => [rev.id, rev]));
+  const claimed = new Set<string>();
+  tiers.forEach((tier, index) => {
+    if (tier.tier !== index) {
+      errors.push(`tier ${tier.tier}: index must be ${index}`);
+    }
+    if (!isPrime(tier.floors)) {
+      errors.push(`tier ${tier.tier}: floors ${tier.floors} must be prime`);
+    }
+    if (tier.revelations.length === 0) {
+      errors.push(`tier ${tier.tier}: must grant at least one revelation`);
+    }
+    for (const revId of tier.revelations) {
+      const revelation = revelationById.get(revId);
+      if (!revelation) {
+        errors.push(`tier ${tier.tier}: unknown revelation '${revId}'`);
+        continue;
+      }
+      if (claimed.has(revId)) {
+        errors.push(`revelation '${revId}': granted by more than one tier`);
+      }
+      claimed.add(revId);
+      if (revelation.revealedAtTier !== tier.tier) {
+        errors.push(
+          `revelation '${revId}': revealedAtTier ${revelation.revealedAtTier} must match tier ${tier.tier}`,
+        );
+      }
+    }
+  });
+  const finals = tiers.filter((tier) => tier.isFinal);
+  if (finals.length !== 1) {
+    errors.push(`expected exactly one final tier, got ${finals.length}`);
+  } else if (finals[0] !== tiers[tiers.length - 1]) {
+    errors.push('final tier must be the last difficulty tier');
+  }
+  for (const revelation of revelations) {
+    if (revelation.revealedAtTier < 0 || revelation.revealedAtTier >= tiers.length) {
+      errors.push(`revelation '${revelation.id}': revealedAtTier out of range`);
+    }
+    if (!claimed.has(revelation.id)) {
+      errors.push(`revelation '${revelation.id}': not granted by any tier`);
+    }
+  }
+  return errors;
+}
+
+/** The name is hidden until its tier; it must never leak into earlier text. */
 function validateHeroName(story: Story): string[] {
   const errors: string[] = [];
   const { hero } = story;
-  if (hero.nameRevealedAtLevel !== CULMINATION_LEVEL) {
-    errors.push(
-      `hero.nameRevealedAtLevel must be ${CULMINATION_LEVEL}, got ${hero.nameRevealedAtLevel}`,
-    );
-  }
-  const culmination = story.levels.find((level) => level.culmination);
-  if (culmination && culmination.level !== hero.nameRevealedAtLevel) {
-    errors.push(
-      `hero name reveal level ${hero.nameRevealedAtLevel} must match culmination level ${culmination.level}`,
-    );
+  if (hero.nameRevealedAtTier < 0 || hero.nameRevealedAtTier >= story.tiers.length) {
+    errors.push(`hero.nameRevealedAtTier ${hero.nameRevealedAtTier} out of range`);
   }
   const secret = hero.name;
   if (!secret || secret === hero.codename) {
@@ -252,9 +280,6 @@ function validateHeroName(story: Story): string[] {
   const fragmentById = new Map(story.fragments.map((fragment) => [fragment.id, fragment]));
   const artifactById = new Map(story.artifacts.map((artifact) => [artifact.id, artifact]));
   for (const level of story.levels) {
-    if (level.level >= hero.nameRevealedAtLevel) {
-      continue;
-    }
     const texts: string[] = [level.title, level.tone];
     for (const id of level.fragments) {
       const text = fragmentById.get(id)?.text;
@@ -265,9 +290,14 @@ function validateHeroName(story: Story): string[] {
       if (artifact) texts.push(artifact.name, artifact.description);
     }
     if (texts.some((text) => text.includes(secret))) {
-      errors.push(
-        `hero name leaks at level ${level.level} (before culmination ${CULMINATION_LEVEL})`,
-      );
+      errors.push(`hero name leaks into world level ${level.level}`);
+    }
+  }
+  for (const revelation of story.revelations) {
+    if (revelation.revealedAtTier < hero.nameRevealedAtTier) {
+      if (revelation.title.includes(secret) || revelation.text.includes(secret)) {
+        errors.push(`hero name leaks into revelation '${revelation.id}' before its tier`);
+      }
     }
   }
   return errors;
@@ -281,6 +311,7 @@ export function validateStory(story: Story = STORY): ValidationResult {
     ...validateArchetypes(story),
     ...validateFragments(story),
     ...validateArtifacts(story),
+    ...validateTiers(story),
     ...validateHeroName(story),
   ];
   return { ok: errors.length === 0, errors };

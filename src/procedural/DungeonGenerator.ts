@@ -5,7 +5,7 @@ import { SeededRandom } from './random';
 export enum Tile {
   Wall = '#',
   Floor = '.',
-  Stairs = '>',
+  Stairs = '<',
 }
 
 export interface Room {
@@ -57,13 +57,14 @@ const THEMES: { worldLevel: number; name: string }[] = [
 ];
 
 export function themeForFloor(floor: number): DungeonTheme {
-  const index = Math.max(0, Math.min(THEMES.length - 1, floor - 1));
+  const raw = Math.floor(floor) - 1;
+  const index = raw < 0 ? 0 : raw % THEMES.length;
   const def = THEMES[index];
   return { floor, worldLevel: def.worldLevel, name: def.name };
 }
 
-/** Final floor of the run (matches the world-revelation themes / world-bible). */
-export const FINAL_FLOOR = THEMES.length;
+/** Length of the theme cycle (themes repeat as you climb beyond it). */
+export const THEME_CYCLE_LENGTH = THEMES.length;
 
 function createGrid(width: number, height: number): Tile[][] {
   return Array.from({ length: height }, () => Array.from({ length: width }, () => Tile.Wall));

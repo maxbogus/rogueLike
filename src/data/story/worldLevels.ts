@@ -63,7 +63,6 @@ export const WORLD_LEVELS: WorldLevel[] = [
       'M-006',
     ],
     artifacts: ['memory_fragment'],
-    culmination: false,
   },
   {
     floor: 2,
@@ -74,7 +73,6 @@ export const WORLD_LEVELS: WorldLevel[] = [
     archetypes: [],
     fragments: [],
     artifacts: [],
-    culmination: false,
   },
   {
     floor: 3,
@@ -85,7 +83,6 @@ export const WORLD_LEVELS: WorldLevel[] = [
     archetypes: [],
     fragments: [],
     artifacts: [],
-    culmination: false,
   },
   {
     floor: 4,
@@ -96,7 +93,6 @@ export const WORLD_LEVELS: WorldLevel[] = [
     archetypes: [],
     fragments: [],
     artifacts: [],
-    culmination: false,
   },
   {
     floor: 5,
@@ -107,7 +103,6 @@ export const WORLD_LEVELS: WorldLevel[] = [
     archetypes: ['zen_master'],
     fragments: [],
     artifacts: [],
-    culmination: false,
   },
   {
     floor: 6,
@@ -118,7 +113,6 @@ export const WORLD_LEVELS: WorldLevel[] = [
     archetypes: ['escalator', 'appropriator', 'skeptic', 'zen_master'],
     fragments: [],
     artifacts: [],
-    culmination: false,
   },
   {
     floor: 7,
@@ -129,7 +123,6 @@ export const WORLD_LEVELS: WorldLevel[] = [
     archetypes: ['escalator', 'appropriator', 'skeptic', 'zen_master'],
     fragments: [],
     artifacts: [],
-    culmination: false,
   },
   {
     floor: 8,
@@ -140,7 +133,6 @@ export const WORLD_LEVELS: WorldLevel[] = [
     archetypes: ['escalator', 'appropriator', 'skeptic', 'zen_master'],
     fragments: [],
     artifacts: [],
-    culmination: false,
   },
   {
     floor: 9,
@@ -151,6 +143,5 @@ export const WORLD_LEVELS: WorldLevel[] = [
     archetypes: ['escalator', 'appropriator', 'skeptic', 'zen_master'],
     fragments: [],
     artifacts: [],
-    culmination: true,
   },
 ];

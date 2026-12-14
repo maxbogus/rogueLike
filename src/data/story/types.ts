@@ -1,7 +1,8 @@
 /**
- * Story data model — mirrors the `books/fiction-book` world-bible
- * (`books/common/knowledge/fiction`): nine world-revelation levels (floors),
- * four archetypes, memory fragments (M- and F- ids) and artifacts.
+ * Story data model — the ascent meta-progression plus the `books/fiction-book`
+ * world-bible: difficulty tiers (prime floor counts), per-run revelations, a
+ * world-level theme cycle, four archetypes, fragments (M- and F- ids) and
+ * artifacts.
  *
  * Domain rule: no Phaser imports; validated in the node environment.
  */
@@ -29,10 +30,10 @@ export const VALID_ARTIFACT_TYPES: ReadonlySet<ArtifactType> = new Set<ArtifactT
   'unknown',
 ]);
 
-/** World-revelation level of the culmination, where the hero's name is revealed. */
-export const CULMINATION_LEVEL = 9;
+/** Highest world-revelation level of the theme cycle. */
+export const MAX_WORLD_LEVEL = 9;
 
-/** Placeholder shown instead of the hero's name before the culmination. */
+/** Placeholder shown instead of the hero's name before the first revelation. */
 export const REDACTED = 'REDACTED';
 
 /** Fragment id format: `M-001` (memory) or `F-001` (skill/emotion). */
@@ -45,10 +46,11 @@ export interface WorldRule {
   text: string;
 }
 
+/** One step of the world-level theme cycle (floors repeat this cycle). */
 export interface WorldLevel {
-  /** Floor number (1..9) — matches `DungeonGenerator.theme.floor`. */
+  /** Position in the theme cycle (1..9) — matches `DungeonGenerator.theme.floor`. */
   floor: number;
-  /** World-revelation level (0..7 and 9) — matches `DungeonGenerator.theme.worldLevel`. */
+  /** World-revelation level id (0..7 and 9) — matches `DungeonGenerator.theme.worldLevel`. */
   level: number;
   /** Level title from `world.md` / `metadata.yaml`. */
   title: string;
@@ -61,8 +63,6 @@ export interface WorldLevel {
   fragments: string[];
   /** Artifact ids the hero can encounter at this level. */
   artifacts: string[];
-  /** True only for the culmination level where the hero's name is revealed. */
-  culmination: boolean;
 }
 
 export interface ArchetypeDef {
@@ -104,14 +104,35 @@ export interface ArtifactDef {
   description: string;
 }
 
+/** A big story insight granted by completing a difficulty tier. */
+export interface Revelation {
+  id: string;
+  /** Difficulty tier (0-based) whose completion grants this insight. */
+  revealedAtTier: number;
+  title: string;
+  text: string;
+}
+
+/** A playthrough tier: a prime number of floors, unlocked sequentially. */
+export interface DifficultyTier {
+  /** 0-based tier index (0 = the first climb). */
+  tier: number;
+  /** Number of floors to climb to reach the surface (must be prime). */
+  floors: number;
+  /** Revelation ids granted by completing this tier. */
+  revelations: string[];
+  /** True only for the final, "true" climb. */
+  isFinal: boolean;
+}
+
 export interface Hero {
   id: 'protagonist';
-  /** Name shown before the culmination. */
+  /** Name shown before the first revelation. */
   codename: typeof REDACTED;
   /** True name; `null` while not yet authored (T4.1c). */
   name: string | null;
-  /** Level at which the name is revealed (must equal `CULMINATION_LEVEL`). */
-  nameRevealedAtLevel: number;
+  /** Difficulty tier whose completion reveals the name (first revelation). */
+  nameRevealedAtTier: number;
 }
 
 export interface Story {
@@ -121,4 +142,6 @@ export interface Story {
   fragments: MemoryFragment[];
   artifacts: ArtifactDef[];
   hero: Hero;
+  tiers: DifficultyTier[];
+  revelations: Revelation[];
 }

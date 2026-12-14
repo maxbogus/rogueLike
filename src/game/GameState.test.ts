@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PLAYER } from '../data/entities';
-import { FINAL_FLOOR, Tile } from '../procedural/DungeonGenerator';
+import { FLOORS_PER_DIFFICULTY } from '../data/story/tiers';
+import { Tile } from '../procedural/DungeonGenerator';
 import { DEFAULT_ENERGY, GameState } from './GameState';
 
 describe('GameState.createNew', () => {
@@ -70,11 +71,11 @@ describe('GameState.takeDamage', () => {
   });
 });
 
-describe('GameState.descend', () => {
+describe('GameState.ascend', () => {
   it('increments the floor and resets position to start', () => {
     const state = GameState.createNew(1);
     state.move(4, 5);
-    state.descend();
+    state.ascend();
 
     expect(state.floor).toBe(2);
     expect(state.currentMap.theme.floor).toBe(2);
@@ -85,7 +86,7 @@ describe('GameState.descend', () => {
     const state = GameState.createNew(1);
     expect(state.currentMap.theme.name).toBe('Поток');
 
-    state.descend();
+    state.ascend();
 
     expect(state.floor).toBe(2);
     expect(state.currentMap.theme.name).toBe('Первая точка опоры');
@@ -95,17 +96,57 @@ describe('GameState.descend', () => {
   });
 });
 
-describe('GameState.isFinalFloor', () => {
-  it('is false before the last floor and true on the last floor', () => {
+describe('GameState difficulty tiers', () => {
+  it('starts on tier 0 with the first prime floor count', () => {
+    const state = GameState.createNew(1);
+    expect(state.difficulty).toBe(0);
+    expect(state.unlockedDifficulty).toBe(0);
+    expect(state.finalFloor).toBe(FLOORS_PER_DIFFICULTY[0]);
+  });
+
+  it('reaches the surface on the final floor of the tier', () => {
     const state = GameState.createNew(1);
     expect(state.isFinalFloor()).toBe(false);
 
-    for (let i = 1; i < FINAL_FLOOR; i++) {
-      state.descend();
+    for (let floor = 1; floor < state.finalFloor; floor++) {
+      state.ascend();
     }
 
-    expect(state.floor).toBe(FINAL_FLOOR);
+    expect(state.floor).toBe(state.finalFloor);
     expect(state.isFinalFloor()).toBe(true);
+  });
+
+  it('unlocks the next tier and starts a fresh climb on it', () => {
+    const state = GameState.createNew(1);
+    state.move(2, 2);
+    state.takeDamage(4);
+
+    expect(state.beginNextDifficulty()).toBe(true);
+    expect(state.difficulty).toBe(1);
+    expect(state.unlockedDifficulty).toBe(1);
+    expect(state.floor).toBe(1);
+    expect(state.finalFloor).toBe(FLOORS_PER_DIFFICULTY[1]);
+    expect(state.integrity).toBe(PLAYER.stats.hp);
+  });
+
+  it('stops unlocking on the final tier', () => {
+    const state = GameState.createNew(1);
+    const finalTier = FLOORS_PER_DIFFICULTY.length - 1;
+    while (!state.isFinalDifficulty()) {
+      expect(state.beginNextDifficulty()).toBe(true);
+    }
+    expect(state.difficulty).toBe(finalTier);
+    expect(state.beginNextDifficulty()).toBe(false);
+    expect(state.difficulty).toBe(finalTier);
+  });
+
+  it('persists difficulty and unlocked tiers in the save', () => {
+    const state = GameState.createNew(4);
+    state.beginNextDifficulty();
+    const restored = GameState.fromSave(state.toJSON());
+    expect(restored.difficulty).toBe(1);
+    expect(restored.unlockedDifficulty).toBe(1);
+    expect(restored.finalFloor).toBe(FLOORS_PER_DIFFICULTY[1]);
   });
 });
 
@@ -236,11 +277,11 @@ describe('GameState fog of war', () => {
     expect(state.explored.length).toBeGreaterThanOrEqual(before);
   });
 
-  it('resets explored when descending to a new floor', () => {
+  it('resets explored when climbing to a new floor', () => {
     const state = GameState.createNew(5);
     state.revealAround({ x: 0, y: 0 }, 0);
     expect(state.explored).toContain('0,0');
-    state.descend();
+    state.ascend();
     const start = state.position;
     expect(state.explored).toContain(`${start.x},${start.y}`);
     expect(state.explored).not.toContain('0,0');

@@ -1,5 +1,6 @@
 export * from './types';
 export * from './worldLevels';
+export * from './tiers';
 export * from './archetypes';
 export * from './fragments';
 export * from './artifacts';

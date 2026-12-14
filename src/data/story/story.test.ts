@@ -1,13 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { FINAL_FLOOR, themeForFloor } from '../../procedural/DungeonGenerator';
+import { THEME_CYCLE_LENGTH, themeForFloor } from '../../procedural/DungeonGenerator';
 import {
   ARCHETYPES,
   ARTIFACTS,
+  DIFFICULTY_TIERS,
+  FLOORS_PER_DIFFICULTY,
   FRAGMENTS,
   HERO,
+  REVELATIONS,
   STORY,
   WORLD_LEVELS,
   heroNameAt,
+  isPrime,
   validateStory,
   type Story,
 } from './index';
@@ -21,12 +25,9 @@ function cloneStory(): Story {
 }
 
 describe('story data', () => {
-  it('has nine world levels for nine floors, the last being the culmination', () => {
+  it('has nine theme levels for the floor theme cycle', () => {
     expect(WORLD_LEVELS).toHaveLength(9);
     expect(WORLD_LEVELS.map((level) => level.floor)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
-    const last = WORLD_LEVELS[WORLD_LEVELS.length - 1];
-    expect(last.culmination).toBe(true);
-    expect(last.level).toBe(9);
   });
 
   it('has all four archetypes, memory fragments and artifacts', () => {
@@ -41,14 +42,27 @@ describe('story data', () => {
     expect(ARTIFACTS.length).toBeGreaterThan(0);
   });
 
-  it('aligns world levels with the DungeonGenerator themes', () => {
-    expect(FINAL_FLOOR).toBe(WORLD_LEVELS.length);
+  it('aligns world levels with the DungeonGenerator theme cycle', () => {
+    expect(THEME_CYCLE_LENGTH).toBe(WORLD_LEVELS.length);
     for (const level of WORLD_LEVELS) {
       const theme = themeForFloor(level.floor);
       expect(theme.floor).toBe(level.floor);
       expect(theme.worldLevel).toBe(level.level);
       expect(theme.name).toBe(level.title);
     }
+    expect(themeForFloor(10).name).toBe('Поток');
+  });
+
+  it('defines three prime difficulty tiers ending in the true "you are the system" tier', () => {
+    expect(DIFFICULTY_TIERS.map((tier) => tier.tier)).toEqual([0, 1, 2]);
+    expect(FLOORS_PER_DIFFICULTY).toEqual([7, 53, 211]);
+    for (const floors of FLOORS_PER_DIFFICULTY) {
+      expect(isPrime(floors)).toBe(true);
+    }
+    const finals = DIFFICULTY_TIERS.filter((tier) => tier.isFinal);
+    expect(finals).toHaveLength(1);
+    expect(finals[0].tier).toBe(2);
+    expect(REVELATIONS.find((rev) => rev.id === 'REV-4')?.text).toBe('Ты и есть система.');
   });
 
   it('passes its own validator', () => {
@@ -57,16 +71,15 @@ describe('story data', () => {
 });
 
 describe('heroNameAt', () => {
-  it('hides the name before the culmination and reveals it at/after', () => {
+  it('hides the name during the first climb and reveals it after', () => {
     const hero = { ...HERO, name: 'Алексей' };
     expect(heroNameAt(hero, 0)).toBe('REDACTED');
-    expect(heroNameAt(hero, 8)).toBe('REDACTED');
-    expect(heroNameAt(hero, 9)).toBe('Алексей');
-    expect(heroNameAt(hero, 12)).toBe('Алексей');
+    expect(heroNameAt(hero, 1)).toBe('Алексей');
+    expect(heroNameAt(hero, 2)).toBe('Алексей');
   });
 
   it('falls back to REDACTED while the true name is not authored', () => {
-    expect(heroNameAt(HERO, 9)).toBe('REDACTED');
+    expect(heroNameAt(HERO, 1)).toBe('REDACTED');
   });
 });
 
@@ -95,23 +108,40 @@ describe('validateStory', () => {
     expect(errors).toMatch(/M-001.*before culmination/);
   });
 
-  it('rejects a hero name leaked before the culmination', () => {
+  it('rejects a hero name leaked into a world level', () => {
     const story = cloneStory();
     story.hero = { ...story.hero, name: 'Алексей' };
     story.levels.find((level) => level.level === 3)!.tone = 'Алексей улыбнулся';
     const errors = errorText(story);
     expect(validateStory(story).ok).toBe(false);
-    expect(errors).toMatch(/hero name leaks at level 3/);
+    expect(errors).toMatch(/hero name leaks into world level 3/);
   });
 
-  it('rejects an unknown rule id and a missing culmination', () => {
+  it('rejects an unknown rule id and a non-prime tier', () => {
     const story = cloneStory();
     story.levels.find((level) => level.level === 2)!.rulesKnown.push('R-99');
-    story.levels[story.levels.length - 1].culmination = false;
+    story.tiers[0].floors = 8;
     const errors = errorText(story);
     expect(validateStory(story).ok).toBe(false);
     expect(errors).toMatch(/unknown rule 'R-99'/);
-    expect(errors).toMatch(/exactly one culmination/);
+    expect(errors).toMatch(/floors 8 must be prime/);
+  });
+
+  it('rejects a revelation granted by the wrong tier', () => {
+    const story = cloneStory();
+    story.tiers[0].revelations.push('REV-4');
+    const errors = errorText(story);
+    expect(validateStory(story).ok).toBe(false);
+    expect(errors).toMatch(/REV-4.*must match tier 0/);
+  });
+
+  it('rejects a final tier that is not last', () => {
+    const story = cloneStory();
+    story.tiers[0].isFinal = true;
+    story.tiers[2].isFinal = false;
+    const errors = errorText(story);
+    expect(validateStory(story).ok).toBe(false);
+    expect(errors).toMatch(/final tier must be the last difficulty tier/);
   });
 
   it('rejects an invalid fragment id and a mismatched kind', () => {

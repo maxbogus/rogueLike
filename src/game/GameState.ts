@@ -1,10 +1,11 @@
 import { PLAYER } from '../data/entities';
 import { ITEMS, type Visibility } from '../data/items';
+import { FLOORS_PER_DIFFICULTY, floorsForDifficulty } from '../data/story/tiers';
 import type { Position } from '../domain/entities/Entity';
 import { visibleCells, visionRadius } from '../domain/map/fog';
-import { DungeonGenerator, FINAL_FLOOR, type GeneratedFloor } from '../procedural/DungeonGenerator';
+import { DungeonGenerator, type GeneratedFloor } from '../procedural/DungeonGenerator';
 
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 4;
 export const DEFAULT_ENERGY = 100;
 export const START_POSITION: Position = { x: 1, y: 1 };
 
@@ -39,6 +40,23 @@ function cloneFloorItems(items: FloorItem[]): FloorItem[] {
   return items.map((item) => ({ itemId: item.itemId, position: { ...item.position } }));
 }
 
+/** Fresh per-run fields for a climb starting at `floor` (start and tier reset). */
+function freshRun(seed: number, floor: number) {
+  const currentMap = DungeonGenerator.generate(seed, floor);
+  return {
+    integrity: PLAYER.stats.hp,
+    energy: DEFAULT_ENERGY,
+    awareness: 0,
+    floor,
+    position: { ...currentMap.start },
+    currentMap,
+    inventory: [...PLAYER.startingInventory],
+    equipment: { weapon: null, armor: null },
+    floorItems: [] as FloorItem[],
+    explored: visibleCells(currentMap, currentMap.start, visionRadius(0)),
+  };
+}
+
 /** Serializable snapshot of a run. `version` drives save migrations (T1.4). */
 export interface GameStateData {
   version: number;
@@ -48,6 +66,10 @@ export interface GameStateData {
   energy: number;
   awareness: number;
   floor: number;
+  /** Difficulty tier index (0-based); floor count comes from FLOORS_PER_DIFFICULTY. */
+  difficulty: number;
+  /** Highest difficulty tier unlocked so far (0-based). */
+  unlockedDifficulty: number;
   position: Position;
   currentMap: GeneratedFloor;
   inventory: string[];
@@ -67,22 +89,17 @@ export class GameState {
     this.data = data;
   }
 
-  static createNew(seed: number = Math.floor(Math.random() * 2147483647)): GameState {
-    const currentMap = DungeonGenerator.generate(seed, 1);
-    const explored = visibleCells(currentMap, currentMap.start, visionRadius(0));
+  static createNew(
+    seed: number = Math.floor(Math.random() * 2147483647),
+    difficulty: number = 0,
+  ): GameState {
+    const tier = Math.max(0, Math.min(FLOORS_PER_DIFFICULTY.length - 1, Math.floor(difficulty)));
     return new GameState({
       version: SAVE_VERSION,
       seed,
-      integrity: PLAYER.stats.hp,
-      energy: DEFAULT_ENERGY,
-      awareness: 0,
-      floor: 1,
-      position: { ...currentMap.start },
-      currentMap,
-      inventory: [...PLAYER.startingInventory],
-      equipment: { weapon: null, armor: null },
-      floorItems: [],
-      explored,
+      difficulty: tier,
+      unlockedDifficulty: tier,
+      ...freshRun(seed, 1),
     });
   }
 
@@ -97,6 +114,9 @@ export class GameState {
     const explored = Array.isArray(data.explored)
       ? [...data.explored]
       : visibleCells(currentMap, data.position, visionRadius(awareness));
+    const difficulty = typeof data.difficulty === 'number' ? data.difficulty : 0;
+    const unlockedDifficulty =
+      typeof data.unlockedDifficulty === 'number' ? data.unlockedDifficulty : difficulty;
     return new GameState({
       version: data.version ?? SAVE_VERSION,
       seed: data.seed,
@@ -104,6 +124,8 @@ export class GameState {
       energy: data.energy,
       awareness,
       floor: data.floor,
+      difficulty,
+      unlockedDifficulty,
       position: { ...data.position },
       currentMap,
       inventory: [...data.inventory],
@@ -135,6 +157,19 @@ export class GameState {
 
   get floor(): number {
     return this.data.floor;
+  }
+
+  get difficulty(): number {
+    return this.data.difficulty;
+  }
+
+  get unlockedDifficulty(): number {
+    return this.data.unlockedDifficulty;
+  }
+
+  /** Final floor (surface) for the current difficulty tier. */
+  get finalFloor(): number {
+    return floorsForDifficulty(this.data.difficulty);
   }
 
   get position(): Position {
@@ -329,8 +364,8 @@ export class GameState {
     }
   }
 
-  /** Go down one floor and respawn at the start position. */
-  descend(): void {
+  /** Climb up one floor toward the surface and respawn at the new start. */
+  ascend(): void {
     this.data.floor += 1;
     this.data.currentMap = DungeonGenerator.generate(this.data.seed, this.data.floor);
     this.data.floorItems = [];
@@ -339,8 +374,27 @@ export class GameState {
     this.revealAround(this.data.position, visionRadius(this.data.awareness));
   }
 
-  /** True on the last floor of the run (its stairs finish the game). */
+  /** True on the surface floor of the current difficulty tier. */
   isFinalFloor(): boolean {
-    return this.data.floor >= FINAL_FLOOR;
+    return this.data.floor >= this.finalFloor;
+  }
+
+  /** True on the final ("true") difficulty tier. */
+  isFinalDifficulty(): boolean {
+    return this.data.difficulty >= FLOORS_PER_DIFFICULTY.length - 1;
+  }
+
+  /**
+   * Unlock the next difficulty tier and start a fresh climb on it.
+   * Returns false when already on the final tier.
+   */
+  beginNextDifficulty(): boolean {
+    if (this.isFinalDifficulty()) {
+      return false;
+    }
+    this.data.difficulty += 1;
+    this.data.unlockedDifficulty = Math.max(this.data.unlockedDifficulty, this.data.difficulty);
+    Object.assign(this.data, freshRun(this.data.seed, 1));
+    return true;
   }
 }
