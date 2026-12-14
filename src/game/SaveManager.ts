@@ -1,0 +1,112 @@
+import { PLAYER } from '../data/entities';
+import type { Position } from '../domain/entities/Entity';
+import {
+  DEFAULT_ENERGY,
+  GameState,
+  SAVE_VERSION,
+  START_POSITION,
+  type GameStateData,
+} from './GameState';
+
+export const SAVE_KEY = 'roguelike_save';
+
+export interface StorageLike {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+  removeItem(key: string): void;
+}
+
+type Migration = (data: Record<string, unknown>) => Record<string, unknown>;
+
+function isPosition(value: unknown): value is Position {
+  if (!value || typeof value !== 'object') {
+    return false;
+  }
+  const record = value as Record<string, unknown>;
+  return typeof record.x === 'number' && typeof record.y === 'number';
+}
+
+/** 0 -> 1: legacy payloads (no `version`) are filled in with current defaults. */
+const MIGRATIONS: Record<number, Migration> = {
+  0: (data) => {
+    const raw = data.position;
+    const position: Position = isPosition(raw) ? { x: raw.x, y: raw.y } : { ...START_POSITION };
+    return {
+      ...data,
+      version: 1,
+      seed: typeof data.seed === 'number' ? data.seed : 0,
+      integrity: typeof data.integrity === 'number' ? data.integrity : PLAYER.stats.hp,
+      energy: typeof data.energy === 'number' ? data.energy : DEFAULT_ENERGY,
+      awareness: typeof data.awareness === 'number' ? data.awareness : 0,
+      floor: typeof data.floor === 'number' ? data.floor : 1,
+      position,
+      inventory: Array.isArray(data.inventory) ? data.inventory : [],
+    };
+  },
+};
+
+/** Bring an arbitrary persisted payload up to the current save version. */
+export function migrateSave(raw: unknown): GameStateData {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new Error('Save data must be an object');
+  }
+  let data: Record<string, unknown> = { ...(raw as Record<string, unknown>) };
+  let version = typeof data.version === 'number' ? data.version : 0;
+
+  while (version < SAVE_VERSION) {
+    const migration = MIGRATIONS[version];
+    if (!migration) {
+      throw new Error(`No save migration from version ${version}`);
+    }
+    data = migration(data);
+    version = typeof data.version === 'number' ? data.version : version + 1;
+  }
+
+  return data as unknown as GameStateData;
+}
+
+/**
+ * Persists a run through an injected `StorageLike` (browser: `window.localStorage`).
+ * Storage failures are logged and never crash the game.
+ */
+export class SaveManager {
+  constructor(private readonly storage: StorageLike) {}
+
+  save(state: GameState): void {
+    try {
+      this.storage.setItem(SAVE_KEY, JSON.stringify(state.toJSON()));
+    } catch (error) {
+      console.error('Failed to save game state:', error);
+    }
+  }
+
+  load(): GameState | null {
+    try {
+      const raw = this.storage.getItem(SAVE_KEY);
+      if (raw === null) {
+        return null;
+      }
+      return GameState.fromSave(migrateSave(JSON.parse(raw)));
+    } catch (error) {
+      console.error('Failed to load game state:', error);
+      return null;
+    }
+  }
+
+  hasSave(): boolean {
+    try {
+      return this.storage.getItem(SAVE_KEY) !== null;
+    } catch (error) {
+      console.error('Failed to check save:', error);
+      return false;
+    }
+  }
+
+  deleteSave(): void {
+    try {
+      this.storage.removeItem(SAVE_KEY);
+    } catch (error) {
+      console.error('Failed to delete save:', error);
+    }
+  }
+}

@@ -1,0 +1,248 @@
+/**
+ * Entity configurator — the single data-driven base for the player, monsters and NPCs.
+ *
+ * Every concrete entity (character or monster) is a plain record in `ENTITIES`.
+ * Adding a new monster is a new record, not new code. Archetypes follow
+ * `books/fiction-book` `character_types`: escalator, appropriator, skeptic, zen_master.
+ *
+ * Domain rule: this module must NOT import Phaser (it is tested in the node environment).
+ */
+
+export interface EntityStats {
+  hp: number;
+  attack: number;
+  defence: number;
+  speed: number;
+}
+
+export type EntityKind = 'player' | 'monster' | 'npc';
+export type Faction = 'player' | 'monster' | 'npc' | 'zen_master' | 'neutral';
+export type Relation = 'hostile' | 'neutral' | 'friendly';
+export type EntityBehavior = 'idle' | 'wander' | 'hunt' | 'flee';
+
+export interface LootTable {
+  drops: { itemId: string; weight: number }[];
+}
+
+export interface SpawnRule {
+  minFloor: number;
+  weight: number;
+  count: number;
+}
+
+export interface EntityConfig {
+  id: string;
+  name: string;
+  glyph: string;
+  color: string;
+  kind: EntityKind;
+  stats: EntityStats;
+  /** Default behavior when no hostile target is in sight. */
+  behavior: EntityBehavior;
+  faction: Faction;
+  /** How this entity treats other factions (who it fights / trusts). */
+  relations: Partial<Record<Faction, Relation>>;
+  loot?: LootTable;
+  spawn?: SpawnRule;
+  tags?: string[];
+}
+
+export interface PlayerConfig extends EntityConfig {
+  startingInventory: string[];
+  statGrowth: Partial<EntityStats>;
+}
+
+export const VALID_FACTIONS: ReadonlySet<Faction> = new Set<Faction>([
+  'player',
+  'monster',
+  'npc',
+  'zen_master',
+  'neutral',
+]);
+export const VALID_RELATIONS: ReadonlySet<Relation> = new Set<Relation>([
+  'hostile',
+  'neutral',
+  'friendly',
+]);
+export const VALID_BEHAVIORS: ReadonlySet<EntityBehavior> = new Set<EntityBehavior>([
+  'idle',
+  'wander',
+  'hunt',
+  'flee',
+]);
+
+/**
+ * Deterministic "who is stronger" score used by combat/AI to decide who flees.
+ * Higher = stronger. Pure function (`books/fiction-book` "cost and risk").
+ */
+export const threatScore = (stats: EntityStats): number =>
+  (stats.attack * stats.hp * (1 + stats.speed)) / (stats.defence + 1);
+
+export const PLAYER_CONFIG_ID = 'protagonist';
+
+export const PLAYER: PlayerConfig = {
+  id: PLAYER_CONFIG_ID,
+  name: 'Протагонист',
+  glyph: '@',
+  color: '#e6e6e6',
+  kind: 'player',
+  stats: { hp: 10, attack: 2, defence: 2, speed: 1 },
+  behavior: 'idle',
+  faction: 'player',
+  relations: { monster: 'hostile' },
+  startingInventory: ['memory_fragment'],
+  statGrowth: { hp: 2, attack: 1 },
+  tags: ['skeptic'],
+};
+
+export const ENTITIES: Record<string, EntityConfig> = {
+  [PLAYER_CONFIG_ID]: PLAYER,
+
+  // --- Monsters: archetypes from books/fiction-book character_types ---
+  escalator: {
+    id: 'escalator',
+    name: 'Эскалатор',
+    glyph: 'E',
+    color: '#ff6b6b',
+    kind: 'monster',
+    stats: { hp: 8, attack: 4, defence: 1, speed: 1 },
+    behavior: 'hunt',
+    faction: 'monster',
+    relations: { player: 'hostile', npc: 'hostile' },
+    spawn: { minFloor: 3, weight: 3, count: 1 },
+    tags: ['archetype', 'destabilizing'],
+  },
+  appropriator: {
+    id: 'appropriator',
+    name: 'Цеплятель',
+    glyph: 'A',
+    color: '#c792ea',
+    kind: 'monster',
+    stats: { hp: 6, attack: 2, defence: 1, speed: 2 },
+    behavior: 'wander',
+    faction: 'monster',
+    relations: { player: 'hostile', npc: 'hostile' },
+    spawn: { minFloor: 3, weight: 2, count: 1 },
+    tags: ['archetype', 'thief'],
+  },
+  skeptic: {
+    id: 'skeptic',
+    name: 'Скептик',
+    glyph: 'S',
+    color: '#80cbc4',
+    kind: 'monster',
+    stats: { hp: 7, attack: 2, defence: 3, speed: 1 },
+    behavior: 'wander',
+    faction: 'monster',
+    relations: { player: 'hostile' },
+    spawn: { minFloor: 4, weight: 1, count: 1 },
+    tags: ['archetype', 'isolated_fon'],
+  },
+  zen_master: {
+    id: 'zen_master',
+    name: 'Дзен-мастер',
+    glyph: 'Z',
+    color: '#ffd54f',
+    kind: 'npc',
+    stats: { hp: 12, attack: 0, defence: 4, speed: 1 },
+    behavior: 'idle',
+    faction: 'zen_master',
+    relations: { player: 'friendly' },
+    tags: ['archetype', 'teacher'],
+  },
+
+  // --- Ordinary people / weak & strong fon ---
+  commoner: {
+    id: 'commoner',
+    name: 'Обычный человек',
+    glyph: 'c',
+    color: '#b0bec5',
+    kind: 'npc',
+    stats: { hp: 5, attack: 1, defence: 1, speed: 1 },
+    behavior: 'wander',
+    faction: 'npc',
+    relations: { monster: 'hostile' },
+    spawn: { minFloor: 2, weight: 3, count: 1 },
+    tags: ['weak_fon'],
+  },
+  strong_fonter: {
+    id: 'strong_fonter',
+    name: 'Сильный фонщик',
+    glyph: 'F',
+    color: '#90caf9',
+    kind: 'npc',
+    stats: { hp: 10, attack: 3, defence: 2, speed: 1 },
+    behavior: 'wander',
+    faction: 'npc',
+    relations: { monster: 'hostile' },
+    spawn: { minFloor: 3, weight: 1, count: 1 },
+    tags: ['strong_fon'],
+  },
+  child: {
+    id: 'child',
+    name: 'Ребёнок',
+    glyph: 'i',
+    color: '#f48fb1',
+    kind: 'npc',
+    stats: { hp: 3, attack: 0, defence: 0, speed: 2 },
+    behavior: 'flee',
+    faction: 'npc',
+    relations: { monster: 'hostile' },
+    spawn: { minFloor: 2, weight: 1, count: 1 },
+    tags: ['weak_fon', 'unstable'],
+  },
+  elder: {
+    id: 'elder',
+    name: 'Старик',
+    glyph: 'e',
+    color: '#a1887f',
+    kind: 'npc',
+    stats: { hp: 4, attack: 1, defence: 2, speed: 0 },
+    behavior: 'idle',
+    faction: 'npc',
+    relations: { monster: 'hostile' },
+    spawn: { minFloor: 2, weight: 1, count: 1 },
+    tags: ['weak_fon', 'agreed'],
+  },
+};
+
+export interface ValidationResult {
+  ok: boolean;
+  errors: string[];
+}
+
+/** Validate a registry of entity configs; returns human-readable errors (empty = ok). */
+export function validateEntities(
+  registry: Record<string, EntityConfig> = ENTITIES,
+): ValidationResult {
+  const errors: string[] = [];
+  const seenIds = new Set<string>();
+
+  for (const [key, cfg] of Object.entries(registry)) {
+    if (seenIds.has(cfg.id)) errors.push(`duplicate id: '${cfg.id}'`);
+    seenIds.add(cfg.id);
+
+    if (cfg.id !== key) errors.push(`${key}: id '${cfg.id}' must match its key`);
+    if (!cfg.name.trim()) errors.push(`${key}: empty name`);
+    if (cfg.glyph.length !== 1) errors.push(`${key}: glyph must be exactly one character`);
+    if (cfg.stats.hp <= 0) errors.push(`${key}: hp must be positive`);
+    if (cfg.stats.attack < 0 || cfg.stats.defence < 0 || cfg.stats.speed < 0) {
+      errors.push(`${key}: stats must not be negative`);
+    }
+    if (!VALID_FACTIONS.has(cfg.faction)) errors.push(`${key}: invalid faction '${cfg.faction}'`);
+    if (!VALID_BEHAVIORS.has(cfg.behavior)) {
+      errors.push(`${key}: invalid behavior '${cfg.behavior}'`);
+    }
+
+    for (const [faction, relation] of Object.entries(cfg.relations)) {
+      if (!VALID_FACTIONS.has(faction as Faction)) {
+        errors.push(`${key}: invalid relation faction '${faction}'`);
+      }
+      if (!VALID_RELATIONS.has(relation as Relation)) {
+        errors.push(`${key}: invalid relation '${relation}'`);
+      }
+    }
+  }
+
+  return { ok: errors.length === 0, errors };
+}
