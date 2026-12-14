@@ -1,4 +1,8 @@
 import Phaser from 'phaser';
+import { GameState } from '../game/GameState';
+import { buildMenuButtons, type MenuAction } from '../game/menu';
+import { createBrowserSaveManager, type SaveManager } from '../game/SaveManager';
+import { flowController } from '../machine/flowController';
 
 export default class MenuScene extends Phaser.Scene {
   constructor() {
@@ -7,20 +11,51 @@ export default class MenuScene extends Phaser.Scene {
 
   create(): void {
     this.add.text(400, 100, 'Roguelike', { fontSize: '40px', color: '#ffffff' }).setOrigin(0.5);
-    this.add
-      .text(400, 200, 'Press ENTER or click to start', { fontSize: '16px', color: '#cccccc' })
-      .setOrigin(0.5);
-    this.add.text(400, 240, 'H — help', { fontSize: '14px', color: '#888888' }).setOrigin(0.5);
+
+    const saveManager = createBrowserSaveManager();
+    const buttons = buildMenuButtons({ hasSave: saveManager?.hasSave() ?? false });
+
+    buttons.forEach((button, index) => {
+      const label = this.add
+        .text(400, 220 + index * 48, button.label, {
+          fontSize: '20px',
+          color: button.enabled ? '#ffffff' : '#555555',
+        })
+        .setOrigin(0.5);
+      if (!button.enabled) {
+        return;
+      }
+      label.setInteractive({ useHandCursor: true });
+      label.on('pointerover', () => label.setColor('#ffd54f'));
+      label.on('pointerout', () => label.setColor('#ffffff'));
+      label.on('pointerdown', () => this.select(button.id, saveManager));
+    });
 
     const keyboard = this.input.keyboard;
-    keyboard?.on('keydown', (event: KeyboardEvent) => {
-      const key = event.key.toLowerCase();
-      if (key === 'enter') {
-        this.scene.start('GameScene');
-      } else if (key === 'h') {
-        this.scene.start('HelpScene');
+    keyboard?.on('keydown-ENTER', () => this.select('start', saveManager));
+    keyboard?.on('keydown-H', () => this.select('help', saveManager));
+  }
+
+  private select(action: MenuAction, saveManager?: SaveManager): void {
+    if (action === 'help') {
+      this.scene.start('HelpScene');
+      return;
+    }
+    if (action === 'results') {
+      this.scene.start('ResultsScene');
+      return;
+    }
+    if (action === 'continue') {
+      const loaded = saveManager?.load() ?? null;
+      if (!loaded) {
+        return;
       }
-    });
-    this.input.on('pointerdown', () => this.scene.start('GameScene'));
+      flowController.send({ type: 'START', gameState: loaded });
+      this.scene.start('GameScene', { gameState: loaded });
+      return;
+    }
+    const gameState = GameState.createNew();
+    flowController.send({ type: 'START', gameState });
+    this.scene.start('GameScene', { gameState });
   }
 }

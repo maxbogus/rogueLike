@@ -392,3 +392,23 @@ describe('GameState.materialize', () => {
     expect(state.integrity).toBeLessThan(before);
   });
 });
+
+describe('GameState.unlockNextDifficulty', () => {
+  it('unlocks the next tier without starting a new run', () => {
+    const state = GameState.createNew(1);
+    expect(state.unlockedDifficulty).toBe(0);
+
+    expect(state.unlockNextDifficulty()).toBe(true);
+    expect(state.unlockedDifficulty).toBe(1);
+    expect(state.difficulty).toBe(0);
+    expect(state.floor).toBe(1);
+  });
+
+  it('returns false on the final tier', () => {
+    const state = GameState.createNew(1);
+    while (!state.isFinalDifficulty()) {
+      state.beginNextDifficulty();
+    }
+    expect(state.unlockNextDifficulty()).toBe(false);
+  });
+});

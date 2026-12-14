@@ -1,10 +1,11 @@
 import Phaser from 'phaser';
-import { createActor } from 'xstate';
 import { ITEMS } from '../data/items';
 import { computeFog, visionRadius } from '../domain/map/fog';
 import { canStep, isExit } from '../domain/map/movement';
 import { GameState } from '../game/GameState';
-import { gameFlowMachine, type GameFlowEvent } from '../machine/gameFlowMachine';
+import { surfaceOutcome, type RunOutcome } from '../game/results';
+import { createBrowserSaveManager, type SaveManager } from '../game/SaveManager';
+import { flowController } from '../machine/flowController';
 import { Tile } from '../procedural/DungeonGenerator';
 
 const TILE_SIZE = 16;
@@ -17,8 +18,8 @@ const TILE_COLORS: Record<Tile, number> = {
 
 export default class GameScene extends Phaser.Scene {
   private state!: GameState;
-  private player!: Phaser.GameObjects.Text;
-  private sendFlow?: (event: GameFlowEvent) => void;
+  private player?: Phaser.GameObjects.Text;
+  private saveManager?: SaveManager;
   private statusText!: Phaser.GameObjects.Text;
   private inventoryText!: Phaser.GameObjects.Text;
   private itemTexts: Phaser.GameObjects.Text[] = [];
@@ -29,15 +30,15 @@ export default class GameScene extends Phaser.Scene {
     super({ key: 'GameScene' });
   }
 
-  init(data: { seed?: number } = {}): void {
-    this.state = GameState.createNew(data.seed);
+  init(data: { gameState?: GameState; seed?: number } = {}): void {
+    this.state = data.gameState ?? GameState.createNew(data.seed);
+    this.player = undefined;
+    this.itemTexts = [];
   }
 
   create(): void {
-    const flow = createActor(gameFlowMachine);
-    flow.start();
-    flow.send({ type: 'START', gameState: this.state });
-    this.sendFlow = (event) => flow.send(event);
+    this.saveManager = createBrowserSaveManager();
+    flowController.send({ type: 'START', gameState: this.state });
 
     this.mapGraphics = this.add.graphics();
     this.drawMap();
@@ -152,6 +153,7 @@ export default class GameScene extends Phaser.Scene {
   private tryPickUp(): void {
     const picked = this.state.pickUpFromFloor();
     if (picked) {
+      this.persist();
       this.renderItems();
       this.renderHud();
     }
@@ -169,6 +171,7 @@ export default class GameScene extends Phaser.Scene {
         ? this.state.useItem(itemId)
         : this.state.equipItem(itemId);
     if (changed) {
+      this.persist();
       this.renderHud();
     }
   }
@@ -180,10 +183,15 @@ export default class GameScene extends Phaser.Scene {
     }
     this.state.move(dx, dy);
     this.state.applyArtifactCosts();
+    if (!this.state.isAlive()) {
+      this.finishRun('lost');
+      return;
+    }
+    this.persist();
     const pos = this.state.position;
     this.state.revealAround(pos, visionRadius(this.state.awareness));
     this.renderFog();
-    this.player.setPosition(pos.x * TILE_SIZE + TILE_SIZE / 2, pos.y * TILE_SIZE + TILE_SIZE / 2);
+    this.player?.setPosition(pos.x * TILE_SIZE + TILE_SIZE / 2, pos.y * TILE_SIZE + TILE_SIZE / 2);
     this.renderHud();
     if (isExit(map, pos)) {
       this.onExit();
@@ -200,21 +208,31 @@ export default class GameScene extends Phaser.Scene {
   }
 
   /**
-   * Stairs climb up toward the surface: on the surface of a non-final tier the
-   * next difficulty tier unlocks and starts; on the final tier the run wins.
+   * Stairs climb toward the surface. Reaching the surface completes the run
+   * (or wins on the final tier) and shows the results screen.
    */
   private onExit(): void {
-    if (!this.state.isFinalFloor()) {
+    const outcome = surfaceOutcome(this.state.difficulty, this.state.floor);
+    if (outcome === null) {
       this.state.ascend();
+      this.persist();
       this.redrawScene();
       return;
     }
-    if (this.state.isFinalDifficulty()) {
-      this.sendFlow?.({ type: 'WIN' });
-      this.scene.start('ResultsScene');
-      return;
+    if (outcome === 'completed') {
+      this.state.unlockNextDifficulty();
     }
-    this.state.beginNextDifficulty();
-    this.redrawScene();
+    this.finishRun(outcome);
+  }
+
+  /** End the run: drop the save, notify the flow machine and show results. */
+  private finishRun(outcome: RunOutcome): void {
+    this.saveManager?.deleteSave();
+    flowController.send({ type: outcome === 'lost' ? 'LOSE' : 'WIN' });
+    this.scene.start('ResultsScene', { outcome, state: this.state });
+  }
+
+  private persist(): void {
+    this.saveManager?.save(this.state);
   }
 }

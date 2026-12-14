@@ -131,3 +131,18 @@ export class SaveManager {
     }
   }
 }
+
+/**
+ * Build a SaveManager backed by the browser's localStorage.
+ * Returns undefined outside a browser (e.g. node tests).
+ */
+export function createBrowserSaveManager(): SaveManager | undefined {
+  try {
+    if (typeof window === 'undefined') {
+      return undefined;
+    }
+    return new SaveManager(window.localStorage);
+  } catch {
+    return undefined;
+  }
+}

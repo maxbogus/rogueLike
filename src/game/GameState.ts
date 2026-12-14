@@ -415,6 +415,15 @@ export class GameState {
     return this.data.difficulty >= FLOORS_PER_DIFFICULTY.length - 1;
   }
 
+  /** Unlock the next difficulty tier without resetting the current run. */
+  unlockNextDifficulty(): boolean {
+    if (this.isFinalDifficulty()) {
+      return false;
+    }
+    this.data.unlockedDifficulty = Math.max(this.data.unlockedDifficulty, this.data.difficulty + 1);
+    return true;
+  }
+
   /**
    * Unlock the next difficulty tier and start a fresh climb on it.
    * Returns false when already on the final tier.

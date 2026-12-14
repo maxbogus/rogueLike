@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { flowController } from '../machine/flowController';
 
 export default class HelpScene extends Phaser.Scene {
   constructor() {
@@ -6,7 +7,7 @@ export default class HelpScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.add.text(400, 40, 'Help', { fontSize: '24px', color: '#ffffff' }).setOrigin(0.5);
+    this.add.text(400, 40, 'Справка', { fontSize: '24px', color: '#ffffff' }).setOrigin(0.5);
     this.add
       .text(
         400,
@@ -16,12 +17,21 @@ export default class HelpScene extends Phaser.Scene {
       )
       .setOrigin(0.5);
 
+    const back = this.add
+      .text(400, 420, 'Назад', { fontSize: '18px', color: '#ffffff' })
+      .setOrigin(0.5)
+      .setInteractive({ useHandCursor: true });
+    back.on('pointerover', () => back.setColor('#ffd54f'));
+    back.on('pointerout', () => back.setColor('#ffffff'));
+    back.on('pointerdown', () => this.toMenu());
+
     const keyboard = this.input.keyboard;
-    keyboard?.on('keydown', (event: KeyboardEvent) => {
-      const key = event.key.toLowerCase();
-      if (key === 'escape' || key === 'enter') {
-        this.scene.start('MenuScene');
-      }
-    });
+    keyboard?.on('keydown-ESC', () => this.toMenu());
+    keyboard?.on('keydown-ENTER', () => this.toMenu());
+  }
+
+  private toMenu(): void {
+    flowController.send({ type: 'TO_MENU' });
+    this.scene.start('MenuScene');
   }
 }

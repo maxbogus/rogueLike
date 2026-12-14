@@ -1,7 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import { PLAYER } from '../data/entities';
 import { DEFAULT_ENERGY, GameState, SAVE_VERSION, START_POSITION } from './GameState';
-import { SAVE_KEY, SaveManager, migrateSave, type StorageLike } from './SaveManager';
+import {
+  SAVE_KEY,
+  SaveManager,
+  createBrowserSaveManager,
+  migrateSave,
+  type StorageLike,
+} from './SaveManager';
 
 class MemoryStorage implements StorageLike {
   private map = new Map<string, string>();
@@ -183,5 +189,11 @@ describe('migrateSave', () => {
   it('leaves an already current save untouched', () => {
     const current = GameState.createNew(9).toJSON();
     expect(migrateSave(current)).toEqual(current);
+  });
+});
+
+describe('createBrowserSaveManager', () => {
+  it('returns undefined outside a browser (node test env)', () => {
+    expect(createBrowserSaveManager()).toBeUndefined();
   });
 });
