@@ -35,6 +35,8 @@ export interface DungeonOptions {
   width?: number;
   height?: number;
   rooms?: number;
+  /** Difficulty tier (0-based) — gates which world levels the theme cycle reveals. */
+  difficulty?: number;
 }
 
 const DEFAULT_WIDTH = 48;
@@ -56,14 +58,33 @@ const THEMES: { worldLevel: number; name: string }[] = [
   { worldLevel: 9, name: 'Имя' },
 ];
 
-export function themeForFloor(floor: number): DungeonTheme {
+/**
+ * Highest world-revelation level reachable on each difficulty tier: the full
+ * nine-level arc only opens on the final tier; earlier climbs see "chunks"
+ * (tier 0 up to worldLevel 2, tier 1 up to worldLevel 5, tier 2 all nine).
+ */
+const TIER_MAX_WORLD_LEVEL: number[] = [2, 5, 9];
+
+/** Themes revealed on `difficulty` — every theme within the tier's world-level cap. */
+function revealedThemes(difficulty: number): { worldLevel: number; name: string }[] {
+  const tier = Math.max(0, Math.min(TIER_MAX_WORLD_LEVEL.length - 1, Math.floor(difficulty)));
+  const cap = TIER_MAX_WORLD_LEVEL[tier];
+  return THEMES.filter((theme) => theme.worldLevel <= cap);
+}
+
+/**
+ * Theme for a floor on a difficulty tier. Each tier cycles only through the
+ * world levels it has revealed, so early climbs never see deep world levels.
+ */
+export function themeForFloor(floor: number, difficulty = 0): DungeonTheme {
+  const revealed = revealedThemes(difficulty);
   const raw = Math.floor(floor) - 1;
-  const index = raw < 0 ? 0 : raw % THEMES.length;
-  const def = THEMES[index];
+  const index = raw < 0 ? 0 : raw % revealed.length;
+  const def = revealed[index];
   return { floor, worldLevel: def.worldLevel, name: def.name };
 }
 
-/** Length of the theme cycle (themes repeat as you climb beyond it). */
+/** Length of the full theme cycle (all nine themes, reached on the final tier). */
 export const THEME_CYCLE_LENGTH = THEMES.length;
 
 function createGrid(width: number, height: number): Tile[][] {
@@ -167,6 +188,14 @@ export class DungeonGenerator {
     tiles[start.y][start.x] = Tile.Floor;
     tiles[stairs.y][stairs.x] = Tile.Stairs;
 
-    return { width, height, tiles, rooms, start, stairs, theme: themeForFloor(floor) };
+    return {
+      width,
+      height,
+      tiles,
+      rooms,
+      start,
+      stairs,
+      theme: themeForFloor(floor, options.difficulty),
+    };
   }
 }

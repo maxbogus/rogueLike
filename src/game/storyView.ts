@@ -9,9 +9,9 @@
 import { ARCHETYPES, FRAGMENTS, WORLD_LEVELS, WORLD_RULES, type WorldLevel } from '../data/story';
 import { themeForFloor } from '../procedural/DungeonGenerator';
 
-/** World-level entry for a dungeon floor (follows the nine-floor theme cycle). */
-export function storyLevelForFloor(floor: number): WorldLevel {
-  const { worldLevel } = themeForFloor(floor);
+/** World-level entry for a floor on a difficulty tier (follows the tier's revealed cycle). */
+export function storyLevelForFloor(floor: number, difficulty = 0): WorldLevel {
+  const { worldLevel } = themeForFloor(floor, difficulty);
   return WORLD_LEVELS.find((level) => level.level === worldLevel) ?? WORLD_LEVELS[0];
 }
 
@@ -20,12 +20,13 @@ export interface FloorStory {
   worldLevel: number;
   title: string;
   tone: string;
+  description: string;
   rules: string[];
 }
 
-/** Story text for a floor: its title, tone and the world rules known by then. */
-export function buildFloorStory(floor: number): FloorStory {
-  const level = storyLevelForFloor(floor);
+/** Story text for a floor: its title, tone, description and known world rules. */
+export function buildFloorStory(floor: number, difficulty = 0): FloorStory {
+  const level = storyLevelForFloor(floor, difficulty);
   const rules = level.rulesKnown
     .map((id) => WORLD_RULES.find((rule) => rule.id === id)?.text)
     .filter((text): text is string => text !== undefined);
@@ -34,13 +35,14 @@ export function buildFloorStory(floor: number): FloorStory {
     worldLevel: level.level,
     title: level.title,
     tone: level.tone,
+    description: level.description,
     rules,
   };
 }
 
 /** Render a floor story as the lines the StoryScene displays. */
 export function formatFloorStory(story: FloorStory): string[] {
-  const lines = [story.title, story.tone];
+  const lines = [story.title, story.description, story.tone];
   for (const rule of story.rules) {
     lines.push(`— ${rule}`);
   }
@@ -53,8 +55,8 @@ export interface DialogueLine {
 }
 
 /** Build the floor's dialogue script from story data (rules/archetypes/fragments). */
-export function buildDialogue(floor: number): DialogueLine[] {
-  const level = storyLevelForFloor(floor);
+export function buildDialogue(floor: number, difficulty = 0): DialogueLine[] {
+  const level = storyLevelForFloor(floor, difficulty);
   const lines: DialogueLine[] = [];
 
   for (const ruleId of level.rulesKnown) {

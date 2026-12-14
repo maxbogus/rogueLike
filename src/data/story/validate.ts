@@ -280,7 +280,7 @@ function validateHeroName(story: Story): string[] {
   const fragmentById = new Map(story.fragments.map((fragment) => [fragment.id, fragment]));
   const artifactById = new Map(story.artifacts.map((artifact) => [artifact.id, artifact]));
   for (const level of story.levels) {
-    const texts: string[] = [level.title, level.tone];
+    const texts: string[] = [level.title, level.description, level.tone];
     for (const id of level.fragments) {
       const text = fragmentById.get(id)?.text;
       if (text) texts.push(text);

@@ -140,6 +140,21 @@ describe('GameState difficulty tiers', () => {
     expect(state.difficulty).toBe(finalTier);
   });
 
+  it('reveals deeper world levels on higher difficulty tiers', () => {
+    const firstTier = GameState.createNew(1, 0);
+    for (let floor = 1; floor < 9; floor++) {
+      firstTier.ascend();
+    }
+    expect(firstTier.floor).toBe(9);
+    expect(firstTier.currentMap.theme.worldLevel).toBeLessThanOrEqual(2);
+
+    const finalTier = GameState.createNew(1, 2);
+    for (let floor = 1; floor < 9; floor++) {
+      finalTier.ascend();
+    }
+    expect(finalTier.currentMap.theme.name).toBe('Имя');
+  });
+
   it('persists difficulty and unlocked tiers in the save', () => {
     const state = GameState.createNew(4);
     state.beginNextDifficulty();

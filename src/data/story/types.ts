@@ -54,6 +54,8 @@ export interface WorldLevel {
   level: number;
   /** Level title from `world.md` / `metadata.yaml`. */
   title: string;
+  /** What the hero sees/learns at this level (narrative text from `world.md`). */
+  description: string;
   tone: string;
   /** Rule ids the hero knows by this level (accumulates with depth). */
   rulesKnown: string[];

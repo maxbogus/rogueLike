@@ -45,12 +45,12 @@ describe('story data', () => {
   it('aligns world levels with the DungeonGenerator theme cycle', () => {
     expect(THEME_CYCLE_LENGTH).toBe(WORLD_LEVELS.length);
     for (const level of WORLD_LEVELS) {
-      const theme = themeForFloor(level.floor);
+      const theme = themeForFloor(level.floor, 2);
       expect(theme.floor).toBe(level.floor);
       expect(theme.worldLevel).toBe(level.level);
       expect(theme.name).toBe(level.title);
     }
-    expect(themeForFloor(10).name).toBe('Поток');
+    expect(themeForFloor(10, 2).name).toBe('Поток');
   });
 
   it('defines three prime difficulty tiers ending in the true "you are the system" tier', () => {
@@ -67,6 +67,29 @@ describe('story data', () => {
 
   it('passes its own validator', () => {
     expect(validateStory(STORY)).toEqual({ ok: true, errors: [] });
+  });
+});
+
+describe('story content (T4.1c)', () => {
+  it('gives every world level a narrative description', () => {
+    for (const level of WORLD_LEVELS) {
+      expect(level.description.length).toBeGreaterThan(0);
+    }
+  });
+
+  it('distributes memory fragments across the world levels', () => {
+    const memoryLevels = WORLD_LEVELS.filter((level) =>
+      level.fragments.some((id) => id.startsWith('M-')),
+    );
+    expect(memoryLevels.length).toBeGreaterThan(1);
+  });
+
+  it('distributes a varied artifact catalog across the world levels', () => {
+    const types = new Set(ARTIFACTS.map((artifact) => artifact.type));
+    expect(ARTIFACTS.length).toBeGreaterThan(1);
+    expect(types.size).toBeGreaterThan(1);
+    const placed = new Set(WORLD_LEVELS.flatMap((level) => level.artifacts));
+    expect(placed.size).toBeGreaterThan(1);
   });
 });
 

@@ -17,7 +17,7 @@ export default class StoryScene extends Phaser.Scene {
 
   create(): void {
     const floor = this.gameState.floor;
-    const story = buildFloorStory(floor);
+    const story = buildFloorStory(floor, this.gameState.difficulty);
 
     this.add
       .text(400, 50, `Этаж ${floor}`, { fontSize: '28px', color: PALETTE.ui.accent })

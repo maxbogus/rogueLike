@@ -91,20 +91,37 @@ describe('DungeonGenerator layout', () => {
 });
 
 describe('themeForFloor', () => {
-  it('maps floors to fiction world-revelation levels', () => {
-    expect(themeForFloor(1)).toEqual({ floor: 1, worldLevel: 0, name: 'Поток' });
-    expect(themeForFloor(9)).toEqual({ floor: 9, worldLevel: 9, name: 'Имя' });
+  it('maps floors to fiction world-revelation levels on the final tier', () => {
+    expect(themeForFloor(1, 2)).toEqual({ floor: 1, worldLevel: 0, name: 'Поток' });
+    expect(themeForFloor(9, 2)).toEqual({ floor: 9, worldLevel: 9, name: 'Имя' });
   });
 
   it('clamps non-positive floors and cycles beyond the cycle length', () => {
-    expect(themeForFloor(0).name).toBe('Поток');
-    expect(themeForFloor(10).name).toBe('Поток');
-    expect(themeForFloor(99).name).toBe('Имя');
+    expect(themeForFloor(0, 2).name).toBe('Поток');
+    expect(themeForFloor(10, 2).name).toBe('Поток');
+    expect(themeForFloor(99, 2).name).toBe('Имя');
   });
 
-  it('attaches the floor theme to the generated floor', () => {
+  it('reveals world levels progressively by difficulty tier', () => {
+    // Tier 0 only reaches worldLevel 2 («Другие») and cycles through those three.
+    expect(themeForFloor(3, 0)).toEqual({ floor: 3, worldLevel: 2, name: 'Другие' });
+    expect(themeForFloor(4, 0)).toEqual({ floor: 4, worldLevel: 0, name: 'Поток' });
+    // Tier 1 reaches worldLevel 5 («Типы людей») and cycles through six.
+    expect(themeForFloor(6, 1)).toEqual({ floor: 6, worldLevel: 5, name: 'Типы людей' });
+    expect(themeForFloor(7, 1)).toEqual({ floor: 7, worldLevel: 0, name: 'Поток' });
+    // Tier 2 opens the full nine-level arc.
+    expect(themeForFloor(9, 2).name).toBe('Имя');
+  });
+
+  it('defaults to the first tier', () => {
+    expect(themeForFloor(3)).toEqual(themeForFloor(3, 0));
+  });
+
+  it('attaches the floor theme to the generated floor for its difficulty', () => {
     const floor = DungeonGenerator.generate(5, 4);
-    expect(floor.theme).toEqual(themeForFloor(4));
+    expect(floor.theme).toEqual(themeForFloor(4, 0));
+    const deep = DungeonGenerator.generate(5, 4, { difficulty: 2 });
+    expect(deep.theme).toEqual(themeForFloor(4, 2));
   });
 });
 

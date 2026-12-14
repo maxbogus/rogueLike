@@ -53,8 +53,8 @@ function cloneTraps(traps: TrapPlacement[]): TrapPlacement[] {
 }
 
 /** Fresh per-run fields for a climb starting at `floor` (start and tier reset). */
-function freshRun(seed: number, floor: number) {
-  const currentMap = DungeonGenerator.generate(seed, floor);
+function freshRun(seed: number, floor: number, difficulty: number) {
+  const currentMap = DungeonGenerator.generate(seed, floor, { difficulty });
   return {
     integrity: PLAYER.stats.hp,
     energy: DEFAULT_ENERGY,
@@ -113,14 +113,15 @@ export class GameState {
       seed,
       difficulty: tier,
       unlockedDifficulty: tier,
-      ...freshRun(seed, 1),
+      ...freshRun(seed, 1, tier),
     });
   }
 
   static fromSave(data: GameStateData): GameState {
+    const difficulty = typeof data.difficulty === 'number' ? data.difficulty : 0;
     const currentMap = data.currentMap
       ? cloneFloor(data.currentMap)
-      : DungeonGenerator.generate(data.seed, data.floor);
+      : DungeonGenerator.generate(data.seed, data.floor, { difficulty });
     const equipment = data.equipment
       ? cloneEquipment(data.equipment)
       : { weapon: null, armor: null };
@@ -128,7 +129,6 @@ export class GameState {
     const explored = Array.isArray(data.explored)
       ? [...data.explored]
       : visibleCells(currentMap, data.position, visionRadius(awareness));
-    const difficulty = typeof data.difficulty === 'number' ? data.difficulty : 0;
     const unlockedDifficulty =
       typeof data.unlockedDifficulty === 'number' ? data.unlockedDifficulty : difficulty;
     return new GameState({
@@ -459,7 +459,9 @@ export class GameState {
   /** Climb up one floor toward the surface and respawn at the new start. */
   ascend(): void {
     this.data.floor += 1;
-    this.data.currentMap = DungeonGenerator.generate(this.data.seed, this.data.floor);
+    this.data.currentMap = DungeonGenerator.generate(this.data.seed, this.data.floor, {
+      difficulty: this.data.difficulty,
+    });
     this.data.floorItems = [];
     this.data.traps = [];
     this.data.position = { ...this.data.currentMap.start };
@@ -496,7 +498,7 @@ export class GameState {
     }
     this.data.difficulty += 1;
     this.data.unlockedDifficulty = Math.max(this.data.unlockedDifficulty, this.data.difficulty);
-    Object.assign(this.data, freshRun(this.data.seed, 1));
+    Object.assign(this.data, freshRun(this.data.seed, 1, this.data.difficulty));
     return true;
   }
 }

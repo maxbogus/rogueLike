@@ -19,7 +19,7 @@ export default class DialogueScene extends Phaser.Scene {
 
   init(data: { gameState?: GameState } = {}): void {
     this.gameState = data.gameState ?? GameState.createNew();
-    this.lines = buildDialogue(this.gameState.floor);
+    this.lines = buildDialogue(this.gameState.floor, this.gameState.difficulty);
     this.index = 0;
   }
 
