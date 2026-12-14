@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ENTITIES, PLAYER } from '../data/entities';
 import { FLOORS_PER_DIFFICULTY } from '../data/story/tiers';
 import type { Position } from '../domain/entities/Entity';
-import { Tile } from '../procedural/DungeonGenerator';
+import { Tile, type GeneratedFloor } from '../procedural/DungeonGenerator';
 import { monsterArrivalTurn } from '../procedural/spawn';
 import { DEFAULT_ENERGY, GameState, type FloorActor } from './GameState';
 
@@ -655,5 +655,161 @@ describe('GameState.interactWithNpc', () => {
   it('returns null when no interactable NPC is adjacent', () => {
     const state = GameState.createNew(1);
     expect(state.interactWithAdjacentNpc()).toBeNull();
+  });
+});
+
+/** Flat all-floor map so AI movement is predictable regardless of the seed. */
+function flatFloor(state: GameState): GeneratedFloor {
+  const map = state.currentMap;
+  return {
+    ...map,
+    tiles: Array.from({ length: map.height }, () =>
+      Array.from({ length: map.width }, () => Tile.Floor),
+    ),
+  };
+}
+
+/** Build a flat-map state with the hero at `hero` and the given actors. */
+function combatState(
+  hero: Position,
+  actors: { id: string; hp?: number; position: Position }[],
+): GameState {
+  const base = GameState.createNew(1);
+  return GameState.fromSave({
+    ...base.toJSON(),
+    currentMap: flatFloor(base),
+    position: hero,
+    actors: actors.map((actor) => ({
+      id: actor.id,
+      hp: actor.hp ?? ENTITIES[actor.id].stats.hp,
+      position: actor.position,
+      interacted: false,
+    })),
+    turnsOnFloor: 0,
+    arrivals: 0,
+  });
+}
+
+describe('GameState.tryAttack (bump-to-attack)', () => {
+  it('damages and kills an adjacent monster, returning the outcome', () => {
+    const state = combatState({ x: 2, y: 2 }, [
+      { id: 'escalator', hp: 1, position: { x: 3, y: 2 } },
+    ]);
+
+    const result = state.tryAttack(1, 0);
+
+    // player.attack 2 - escalator.defence 1 = 1
+    expect(result).toEqual({
+      actorId: 'escalator',
+      damage: 1,
+      killed: true,
+      position: { x: 3, y: 2 },
+    });
+    expect(state.actors).toHaveLength(0);
+    expect(state.position).toEqual({ x: 2, y: 2 });
+    expect(state.integrity).toBe(PLAYER.stats.hp);
+  });
+
+  it('returns null for an empty cell and does not move the hero', () => {
+    const state = combatState({ x: 2, y: 2 }, []);
+
+    expect(state.tryAttack(1, 0)).toBeNull();
+    expect(state.position).toEqual({ x: 2, y: 2 });
+  });
+
+  it('does not attack a non-hostile NPC', () => {
+    const state = combatState({ x: 2, y: 2 }, [{ id: 'commoner', position: { x: 3, y: 2 } }]);
+
+    expect(state.tryAttack(1, 0)).toBeNull();
+    expect(state.actors[0].hp).toBe(ENTITIES.commoner.stats.hp);
+  });
+
+  it('a surviving monster strikes back during the turn tick', () => {
+    const state = combatState({ x: 2, y: 2 }, [
+      { id: 'escalator', hp: 8, position: { x: 3, y: 2 } },
+    ]);
+
+    const result = state.tryAttack(1, 0);
+
+    expect(result?.damage).toBe(1);
+    expect(result?.killed).toBe(false);
+    // escalator is irrational and adjacent -> hits: max(1, 4 - 2) = 2
+    expect(state.integrity).toBe(PLAYER.stats.hp - 2);
+    expect(state.actors[0].hp).toBe(7);
+  });
+});
+
+describe('GameState actor tick', () => {
+  it('monsters move toward the hero after a move', () => {
+    const state = combatState({ x: 2, y: 2 }, [
+      { id: 'escalator', hp: 8, position: { x: 5, y: 2 } },
+    ]);
+
+    state.move(0, 1); // hero -> (2,3); escalator hunts left to (4,2)
+
+    expect(state.actors[0].position).toEqual({ x: 4, y: 2 });
+  });
+
+  it('a monster adjacent to the hero attacks it (integrity drops by attack - defence)', () => {
+    const state = combatState({ x: 2, y: 2 }, [
+      { id: 'escalator', hp: 8, position: { x: 3, y: 2 } },
+    ]);
+
+    state.move(0, 1); // hero -> (2,3); escalator stays adjacent and attacks
+
+    expect(state.integrity).toBe(PLAYER.stats.hp - 2);
+    expect(state.actors[0].position).toEqual({ x: 3, y: 2 });
+  });
+
+  it('the actor tick can kill the hero', () => {
+    const base = combatState({ x: 2, y: 2 }, [
+      { id: 'escalator', hp: 8, position: { x: 3, y: 2 } },
+    ]);
+    const state = GameState.fromSave({ ...base.toJSON(), integrity: 2 });
+
+    state.move(0, 1);
+
+    expect(state.integrity).toBe(0);
+    expect(state.isAlive()).toBe(false);
+  });
+
+  it('monsters and NPCs trade blows during the tick (war is emergent)', () => {
+    const state = combatState({ x: 0, y: 0 }, [
+      { id: 'escalator', hp: 8, position: { x: 5, y: 5 } },
+      { id: 'strong_fonter', hp: 10, position: { x: 6, y: 5 } },
+    ]);
+
+    state.move(0, 1); // hero -> (0,1); escalator <-> strong_fonter are adjacent
+
+    const escalator = state.actors.find((actor) => actor.id === 'escalator');
+    const fonter = state.actors.find((actor) => actor.id === 'strong_fonter');
+    expect(escalator?.hp).toBe(6); // 8 - (3 - 1)
+    expect(fonter?.hp).toBe(8); // 10 - (4 - 2)
+  });
+
+  it('does not let an actor step onto an occupied cell', () => {
+    const state = combatState({ x: 5, y: 2 }, [
+      { id: 'escalator', hp: 8, position: { x: 3, y: 2 } },
+      { id: 'escalator', hp: 8, position: { x: 4, y: 2 } },
+    ]);
+
+    state.move(0, 1); // hero -> (5,3)
+
+    const keys = state.actors.map((actor) => `${actor.position.x},${actor.position.y}`);
+    expect(new Set(keys).size).toBe(keys.length);
+    expect(state.actors[0].position).toEqual({ x: 3, y: 2 });
+    expect(state.actors[1].position).toEqual({ x: 4, y: 2 });
+  });
+
+  it('is deterministic for the same seed, floor and turn', () => {
+    const build = (): Position => {
+      const state = combatState({ x: 2, y: 2 }, [
+        { id: 'appropriator', hp: 6, position: { x: 6, y: 2 } },
+      ]);
+      state.move(0, 1);
+      return state.actors[0].position;
+    };
+
+    expect(build()).toEqual(build());
   });
 });

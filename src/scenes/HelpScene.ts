@@ -13,7 +13,7 @@ export default class HelpScene extends Phaser.Scene {
       .text(
         400,
         160,
-        'Стрелки — движение\nE — поднять предмет\n1-9 — использовать/надеть\nT — диалог\nЛестница — подъём на этаж выше\n\nESC или ENTER — назад в меню',
+        'Стрелки — движение\nВ монстра — удар\nПробел — взаимодействие с NPC\nE — поднять предмет\n1-9 — использовать/надеть\nT — диалог\nЛестница — подъём на этаж выше\n\nESC или ENTER — назад в меню',
         { fontSize: '16px', color: PALETTE.ui.muted, align: 'center', lineSpacing: 8 },
       )
       .setOrigin(0.5);

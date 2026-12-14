@@ -3,9 +3,13 @@ import { ITEMS, type Visibility } from '../data/items';
 import { RECIPES } from '../data/recipes';
 import { FLOORS_PER_DIFFICULTY, floorsForDifficulty } from '../data/story/tiers';
 import { TRAPS } from '../data/traps';
-import type { Position } from '../domain/entities/Entity';
+import { act } from '../domain/ai/AIBrain';
+import { computeDamage } from '../domain/combat/Combat';
+import type { Entity, Position } from '../domain/entities/Entity';
+import { EntityFactory } from '../domain/entities/EntityFactory';
 import { visibleCells, visionRadius } from '../domain/map/fog';
 import { DungeonGenerator, type GeneratedFloor } from '../procedural/DungeonGenerator';
+import { SeededRandom } from '../procedural/random';
 import {
   monsterArrivalTurn,
   spawnArrivingMonster,
@@ -19,6 +23,17 @@ import { isTrapDetected, resolveTrapTrigger, type TrapPlacement, type TrapTrigge
 export const SAVE_VERSION = 6;
 export const DEFAULT_ENERGY = 100;
 export const START_POSITION: Position = { x: 1, y: 1 };
+
+/** Salt for the deterministic actor AI tick RNG (seed + floor + turns). */
+const ACTOR_TICK_SALT = 15485863;
+
+/** Outcome of the hero's bump attack against a monster (T4.5). */
+export interface PlayerAttack {
+  actorId: string;
+  damage: number;
+  killed: boolean;
+  position: Position;
+}
 
 export interface Equipment {
   weapon: string | null;
@@ -100,6 +115,10 @@ function createFloorActor(id: string, position: Position): FloorActor {
     hp: ENTITIES[id]?.stats.hp ?? 0,
     interacted: false,
   };
+}
+
+function positionKey(position: Position): string {
+  return `${position.x},${position.y}`;
 }
 
 /** Actors for a fresh floor: residents on inhabited floors, monsters on `wild`. */
@@ -372,6 +391,7 @@ export class GameState {
     this.data.turnsOnFloor += 1;
     const trigger = this.triggerTrapAt(this.data.position);
     this.tickArrivals();
+    this.tickActors();
     return trigger;
   }
 
@@ -402,6 +422,122 @@ export class GameState {
     }
     this.data.actors.push(createFloorActor(spawn.id, spawn.position));
     this.data.arrivals += 1;
+  }
+
+  /** Living actor standing on `position`, if any. */
+  actorAt(position: Position): FloorActor | null {
+    const actor = this.data.actors.find(
+      (candidate) =>
+        candidate.hp > 0 &&
+        candidate.position.x === position.x &&
+        candidate.position.y === position.y,
+    );
+    return actor ? { ...actor, position: { ...actor.position } } : null;
+  }
+
+  /**
+   * Bump-to-attack (T4.5): hit a hostile actor on the adjacent cell
+   * `position + (dx, dy)`. Uses the shared damage formula, removes the actor on
+   * death, then lets the rest of the floor take its turn. Returns null when the
+   * cell is empty or holds a non-hostile (e.g. an NPC).
+   */
+  tryAttack(dx: number, dy: number): PlayerAttack | null {
+    const target: Position = {
+      x: this.data.position.x + dx,
+      y: this.data.position.y + dy,
+    };
+    const index = this.data.actors.findIndex(
+      (actor) => actor.hp > 0 && actor.position.x === target.x && actor.position.y === target.y,
+    );
+    if (index === -1) {
+      return null;
+    }
+    const actor = this.data.actors[index];
+    const config = ENTITIES[actor.id];
+    if (!config || PLAYER.relations[config.faction] !== 'hostile') {
+      return null;
+    }
+    const damage = computeDamage(this.attack, config.stats.defence);
+    actor.hp = Math.max(0, actor.hp - damage);
+    const killed = actor.hp <= 0;
+    const outcome: PlayerAttack = {
+      actorId: actor.id,
+      damage,
+      killed,
+      position: { ...actor.position },
+    };
+    if (killed) {
+      this.data.actors.splice(index, 1);
+    }
+    this.tickActors();
+    return outcome;
+  }
+
+  /**
+   * Run one AI turn for every living actor (monsters + NPCs) through the shared
+   * `AIBrain`, treating the hero as one more entity. Monsters hunt and strike
+   * the hero and NPCs, NPCs fight back (emergent war), positions and hp are
+   * written back to `FloorActor`s, and actors never share a cell. Deterministic
+   * for a given seed/floor/turn.
+   */
+  private tickActors(): void {
+    if (this.data.actors.length === 0) {
+      return;
+    }
+    const map = this.data.currentMap;
+    const rng = new SeededRandom(
+      (this.data.seed + this.data.floor * ACTOR_TICK_SALT + this.data.turnsOnFloor) >>> 0,
+    );
+
+    const player = EntityFactory.createPlayer(this.data.position);
+    player.stats.hp = this.data.integrity;
+    player.stats.attack = this.attack;
+    player.stats.defence = this.defence;
+
+    const entities = this.data.actors.map((actor) => {
+      const entity = EntityFactory.create(actor.id, actor.position);
+      entity.stats.hp = actor.hp;
+      return entity;
+    });
+    const world: Entity[] = [...entities, player];
+
+    const occupied = new Set<string>([positionKey(this.data.position)]);
+    for (const entity of entities) {
+      occupied.add(positionKey(entity.position));
+    }
+
+    for (const entity of entities) {
+      if (!entity.isAlive()) {
+        continue;
+      }
+      const from = { ...entity.position };
+      act(entity, world, { map, rng });
+      this.reconcileActorMove(entity, from, occupied);
+    }
+
+    this.data.integrity = Math.max(0, player.stats.hp);
+    this.data.actors = this.data.actors
+      .map((actor, index) => ({
+        ...actor,
+        position: { ...entities[index].position },
+        hp: entities[index].stats.hp,
+      }))
+      .filter((actor) => actor.hp > 0);
+  }
+
+  /** Keep an actor out of cells already taken (hero or another actor). */
+  private reconcileActorMove(entity: Entity, from: Position, occupied: Set<string>): void {
+    if (entity.position.x === from.x && entity.position.y === from.y) {
+      return;
+    }
+    occupied.delete(positionKey(from));
+    const target = positionKey(entity.position);
+    if (occupied.has(target)) {
+      entity.position = from;
+      occupied.add(positionKey(from));
+      return;
+    }
+    occupied.add(target);
   }
 
   /**

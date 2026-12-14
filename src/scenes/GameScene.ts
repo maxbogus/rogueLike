@@ -219,7 +219,7 @@ export default class GameScene extends Phaser.Scene {
       .map((id, index) => `${index + 1}:${ITEMS[id]?.name ?? id}`)
       .join('  ');
     this.inventoryText.setText(
-      `Инвентарь: ${items || '(пусто)'}  [E] поднять  [Пробел] взаимодействовать  [1-9] использовать/надеть`,
+      `Инвентарь: ${items || '(пусто)'}  [E] поднять  [Пробел] взаимодействовать  [в монстра] удар  [1-9] использовать/надеть`,
     );
   }
 
@@ -293,26 +293,55 @@ export default class GameScene extends Phaser.Scene {
     if (!canStep(map, this.state.position, dx, dy)) {
       return;
     }
-    const actorsBefore = this.state.actors.length;
-    this.state.move(dx, dy);
+
+    const integrityBefore = this.state.integrity;
+    const arrivalsBefore = this.state.arrivals;
+    const target = { x: this.state.position.x + dx, y: this.state.position.y + dy };
+
+    const attack = this.state.tryAttack(dx, dy);
+    if (!attack) {
+      if (this.state.actorAt(target)) {
+        this.showMessage('Здесь стоит персонаж — пройти нельзя.');
+        return;
+      }
+      this.state.move(dx, dy);
+    }
+    if (!this.afterTurn()) {
+      return;
+    }
+
+    const hurt = integrityBefore - this.state.integrity;
+    if (attack) {
+      const name = ENTITIES[attack.actorId]?.name ?? attack.actorId;
+      const base = attack.killed ? `${name} повержен.` : `Удар по ${name}: −${attack.damage} HP.`;
+      this.showMessage(hurt > 0 ? `${base} Ты получил ${hurt} урона.` : base);
+      return;
+    }
+    if (this.state.arrivals > arrivalsBefore) {
+      this.showMessage('Монстр пришёл на этаж!');
+    } else if (hurt > 0) {
+      this.showMessage(`Ты получил ${hurt} урона.`);
+    }
+    if (isExit(map, this.state.position)) {
+      this.onExit();
+    }
+  }
+
+  /** Post-turn bookkeeping: artifact costs, death, save, fog, actors, HUD. */
+  private afterTurn(): boolean {
     this.state.applyArtifactCosts();
     if (!this.state.isAlive()) {
       this.finishRun('lost');
-      return;
+      return false;
     }
     this.persist();
     const pos = this.state.position;
     this.state.revealAround(pos, visionRadius(this.state.awareness));
     this.renderFog();
     this.player?.setPosition(pos.x * TILE_SIZE + TILE_SIZE / 2, pos.y * TILE_SIZE + TILE_SIZE / 2);
-    if (this.state.actors.length !== actorsBefore) {
-      this.renderActors();
-      this.showMessage('Монстр пришёл на этаж!');
-    }
+    this.renderActors();
     this.renderHud();
-    if (isExit(map, pos)) {
-      this.onExit();
-    }
+    return true;
   }
 
   /** Redraw everything after the floor or difficulty changed. */
