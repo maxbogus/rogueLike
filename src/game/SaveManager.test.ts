@@ -100,6 +100,7 @@ describe('SaveManager', () => {
     expect(data?.inventory).toEqual([]);
     expect(data?.floor).toBe(1);
     expect(data?.awareness).toBe(0);
+    expect(data?.currentMap.theme.floor).toBe(1);
   });
 
   it('returns null on malformed json', () => {

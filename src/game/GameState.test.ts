@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PLAYER } from '../data/entities';
-import { DEFAULT_ENERGY, GameState, START_POSITION } from './GameState';
+import { Tile } from '../procedural/DungeonGenerator';
+import { DEFAULT_ENERGY, GameState } from './GameState';
 
 describe('GameState.createNew', () => {
   it('initialises fields from player config with a given seed', () => {
@@ -12,7 +13,8 @@ describe('GameState.createNew', () => {
     expect(data.energy).toBe(DEFAULT_ENERGY);
     expect(data.awareness).toBe(0);
     expect(data.floor).toBe(1);
-    expect(data.position).toEqual(START_POSITION);
+    expect(data.position).toEqual(data.currentMap.start);
+    expect(data.currentMap.theme.floor).toBe(1);
     expect(data.inventory).toEqual(PLAYER.startingInventory);
   });
 });
@@ -41,9 +43,10 @@ describe('GameState serialization', () => {
 describe('GameState.move', () => {
   it('applies the delta to position', () => {
     const state = GameState.createNew(1);
+    const start = state.position;
     state.move(1, 0);
     state.move(0, -1);
-    expect(state.position).toEqual({ x: START_POSITION.x + 1, y: START_POSITION.y - 1 });
+    expect(state.position).toEqual({ x: start.x + 1, y: start.y - 1 });
   });
 });
 
@@ -74,7 +77,8 @@ describe('GameState.descend', () => {
     state.descend();
 
     expect(state.floor).toBe(2);
-    expect(state.position).toEqual(START_POSITION);
+    expect(state.currentMap.theme.floor).toBe(2);
+    expect(state.position).toEqual(state.currentMap.start);
   });
 });
 
@@ -86,5 +90,21 @@ describe('GameState.inventory', () => {
 
     expect(state.inventory).toEqual([...PLAYER.startingInventory, 'potion', 'sword']);
     expect(PLAYER.startingInventory).not.toContain('sword');
+  });
+});
+
+describe('GameState.currentMap', () => {
+  it('generates the floor map from the seed and spawns at its start', () => {
+    const state = GameState.createNew(42);
+    expect(state.currentMap.width).toBeGreaterThan(0);
+    expect(state.position).toEqual(state.currentMap.start);
+  });
+
+  it('returns a deep copy of the map', () => {
+    const state = GameState.createNew(1);
+    const map = state.currentMap;
+    const before = map.tiles[0][0];
+    map.tiles[0][0] = before === Tile.Wall ? Tile.Floor : Tile.Wall;
+    expect(state.currentMap.tiles[0][0]).toBe(before);
   });
 });
