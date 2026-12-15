@@ -6,7 +6,7 @@ describe('difficultyForFloor', () => {
     const diff = difficultyForFloor(1);
     expect(diff.floor).toBe(1);
     expect(diff.statScale).toBe(1);
-    expect(diff.monsterCount).toBe(1);
+    expect(diff.monsterCount).toBe(4);
     expect(diff.roomCount).toBe(7);
   });
 

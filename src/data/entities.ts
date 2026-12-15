@@ -39,21 +39,30 @@ export interface SpawnRule {
 
 export type NpcInteractionKind = 'item' | 'dialogue';
 
-/** Cost (integrity/HP) the hero pays an NPC for a gift (T4.4). */
+/**
+ * What the hero pays an NPC for a gift (T4.4): integrity (HP), energy, or a
+ * traded item. Nothing is handed over for free — every item interaction must
+ * carry a cost (the "cost and risk" world rule).
+ */
 export interface NpcInteractionCost {
-  integrity: number;
+  /** Integrity (HP) deducted; must stay above zero. */
+  integrity?: number;
+  /** Energy deducted. */
+  energy?: number;
+  /** Item id the hero must hand over in exchange (barter). */
+  trade?: string;
 }
 
 /**
  * What an NPC offers when the hero interacts (T4.4): a one-off item or a
- * message. An item is either free or paid in integrity — the "cost and risk"
- * world rule; a dialogue marks the NPC spent too.
+ * message. An item always has a cost (integrity, energy or a trade) — the
+ * "cost and risk" world rule; a dialogue marks the NPC spent too.
  */
 export interface NpcInteraction {
   kind: NpcInteractionKind;
   /** Item handed over when `kind === 'item'`. */
   itemId?: string;
-  /** Integrity cost for the item; absent means free. */
+  /** Price for the item; required for `kind === 'item'` (no free items). */
   cost?: NpcInteractionCost;
   /** Lines shown when the hero interacts. */
   lines: string[];
@@ -180,6 +189,8 @@ export const ENTITIES: Record<string, EntityConfig> = {
       drops: [
         { itemId: 'dagger', weight: 2 },
         { itemId: 'sword', weight: 1 },
+        { itemId: 'club', weight: 1 },
+        { itemId: 'energy_cell', weight: 1 },
       ],
     },
     tags: ['archetype', 'destabilizing'],
@@ -201,6 +212,7 @@ export const ENTITIES: Record<string, EntityConfig> = {
       drops: [
         { itemId: 'echo_shard', weight: 2 },
         { itemId: 'potion', weight: 1 },
+        { itemId: 'great_potion', weight: 1 },
       ],
     },
     tags: ['archetype', 'thief'],
@@ -222,6 +234,7 @@ export const ENTITIES: Record<string, EntityConfig> = {
       drops: [
         { itemId: 'potion', weight: 3 },
         { itemId: 'armor', weight: 1 },
+        { itemId: 'plate', weight: 1 },
       ],
     },
     tags: ['archetype', 'isolated_fon'],
@@ -279,7 +292,7 @@ export const ENTITIES: Record<string, EntityConfig> = {
       kind: 'item',
       itemId: 'sword',
       cost: { integrity: 2 },
-      lines: ['Держи меч. За всё платят — отдай часть себя.'],
+      lines: ['Держи клинок эскалации. За всё платят — отдай часть себя.'],
     },
     tags: ['strong_fon'],
   },
@@ -316,7 +329,8 @@ export const ENTITIES: Record<string, EntityConfig> = {
     interaction: {
       kind: 'item',
       itemId: 'potion',
-      lines: ['Возьми, сынок. Здесь это даром.'],
+      cost: { energy: 15 },
+      lines: ['Возьми, сынок. Волю твою заберу — здесь даром не бывает.'],
     },
     tags: ['weak_fon', 'agreed'],
   },
@@ -373,11 +387,27 @@ export function validateEntities(
       if (!VALID_INTERACTION_KINDS.has(inter.kind)) {
         errors.push(`${key}: invalid interaction kind '${inter.kind}'`);
       }
-      if (inter.kind === 'item' && !inter.itemId) {
-        errors.push(`${key}: item interaction needs an itemId`);
-      }
-      if (inter.cost && !(inter.cost.integrity > 0)) {
-        errors.push(`${key}: interaction cost integrity must be positive`);
+      if (inter.kind === 'item') {
+        if (!inter.itemId) {
+          errors.push(`${key}: item interaction needs an itemId`);
+        }
+        const cost = inter.cost;
+        const priced = !!(
+          cost &&
+          ((cost.integrity ?? 0) > 0 || (cost.energy ?? 0) > 0 || cost.trade)
+        );
+        if (!priced) {
+          errors.push(`${key}: item interaction needs a cost (no free items)`);
+        }
+        if (cost?.integrity !== undefined && !(cost.integrity > 0)) {
+          errors.push(`${key}: interaction cost integrity must be positive`);
+        }
+        if (cost?.energy !== undefined && !(cost.energy > 0)) {
+          errors.push(`${key}: interaction cost energy must be positive`);
+        }
+        if (cost?.trade !== undefined && !cost.trade.trim()) {
+          errors.push(`${key}: interaction cost trade must be a non-empty item id`);
+        }
       }
       if (!Array.isArray(inter.lines) || inter.lines.length === 0) {
         errors.push(`${key}: interaction needs at least one line`);

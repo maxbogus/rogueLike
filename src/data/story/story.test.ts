@@ -10,6 +10,7 @@ import {
   REVELATIONS,
   STORY,
   WORLD_LEVELS,
+  WORLD_LEVEL_THRESHOLD,
   heroNameAt,
   isPrime,
   validateStory,
@@ -28,6 +29,11 @@ describe('story data', () => {
   it('has nine theme levels for the floor theme cycle', () => {
     expect(WORLD_LEVELS).toHaveLength(9);
     expect(WORLD_LEVELS.map((level) => level.floor)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  });
+
+  it('keeps world level 8 as the unrepresentable threshold between system and Logos', () => {
+    expect(WORLD_LEVEL_THRESHOLD).toBe(8);
+    expect(WORLD_LEVELS.some((level) => level.level === 8)).toBe(false);
   });
 
   it('has all four archetypes, memory fragments and artifacts', () => {

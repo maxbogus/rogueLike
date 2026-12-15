@@ -32,6 +32,26 @@ describe('ITEMS registry', () => {
     expect(ITEMS.echo_shard.cost?.energy_drain).toBeGreaterThan(0);
     expect(ITEMS.echo_shard.cost?.visibility).toBe('low');
   });
+
+  it('adds tiered gear and an energy consumable', () => {
+    expect(ITEMS.energy_cell.kind).toBe('consumable');
+    expect(ITEMS.energy_cell.effect.energyRestore).toBeGreaterThan(0);
+    expect(ITEMS.great_potion.effect.heal).toBeGreaterThan(ITEMS.potion.effect.heal ?? 0);
+    expect(ITEMS.club.effect.attackBonus).toBeGreaterThan(ITEMS.sword.effect.attackBonus ?? 0);
+    expect(ITEMS.plate.effect.defenceBonus).toBeGreaterThan(ITEMS.armor.effect.defenceBonus ?? 0);
+  });
+
+  it('ties the combat items to the four world archetypes via lore', () => {
+    const expected: Record<string, string> = {
+      potion: 'zen_master',
+      sword: 'escalator',
+      dagger: 'skeptic',
+      armor: 'appropriator',
+    };
+    for (const [itemId, archetypeId] of Object.entries(expected)) {
+      expect(ITEMS[itemId].lore?.archetypeId).toBe(archetypeId);
+    }
+  });
 });
 
 describe('validateItems', () => {
@@ -59,6 +79,22 @@ describe('validateItems', () => {
     } as unknown as ItemConfig;
     expect(validateItems({ echo_shard: badDrain }).errors.join('|')).toContain(
       'integrity_drain must not be negative',
+    );
+  });
+
+  it('rejects an invalid lore archetype id', () => {
+    const badLore = {
+      ...ITEMS.sword,
+      lore: { archetypeId: 'wizard' },
+    } as unknown as ItemConfig;
+    expect(validateItems({ sword: badLore }).errors.join('|')).toContain('invalid lore archetype');
+  });
+
+  it('accepts an energy-only consumable and rejects negative energyRestore', () => {
+    expect(validateItems({ energy_cell: { ...ITEMS.energy_cell } }).ok).toBe(true);
+    const bad = { ...ITEMS.energy_cell, effect: { energyRestore: -1 } };
+    expect(validateItems({ energy_cell: bad }).errors.join('|')).toContain(
+      'energyRestore must not be negative',
     );
   });
 });

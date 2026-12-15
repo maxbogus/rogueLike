@@ -174,6 +174,34 @@ describe('validateEntities', () => {
     expect(text).toContain('at least one line');
   });
 
+  it('requires a cost for item interactions (no free items)', () => {
+    const free = {
+      ...valid,
+      kind: 'npc',
+      interaction: { kind: 'item', itemId: 'potion', lines: ['hi'] },
+    } as unknown as EntityConfig;
+    expect(validateEntities({ dummy: free }).errors.join('|')).toContain('no free items');
+
+    const energyPriced: EntityConfig = {
+      ...valid,
+      kind: 'npc',
+      interaction: { kind: 'item', itemId: 'potion', cost: { energy: 10 }, lines: ['hi'] },
+    };
+    expect(validateEntities({ dummy: energyPriced }).ok).toBe(true);
+
+    const tradePriced: EntityConfig = {
+      ...valid,
+      kind: 'npc',
+      interaction: {
+        kind: 'item',
+        itemId: 'potion',
+        cost: { trade: 'memory_fragment' },
+        lines: ['hi'],
+      },
+    };
+    expect(validateEntities({ dummy: tradePriced }).ok).toBe(true);
+  });
+
   it('rejects an interaction on a non-NPC entity', () => {
     const monster = {
       ...valid,

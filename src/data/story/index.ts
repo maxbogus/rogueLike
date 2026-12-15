@@ -4,6 +4,7 @@ export * from './tiers';
 export * from './archetypes';
 export * from './fragments';
 export * from './artifacts';
+export * from './dialogue';
 export * from './hero';
 export * from './story';
 export * from './validate';

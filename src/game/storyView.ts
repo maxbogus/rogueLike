@@ -6,7 +6,21 @@
  * (`data/story`) instead of the donor's own generators. Pure domain: no Phaser.
  */
 
-import { ARCHETYPES, FRAGMENTS, WORLD_LEVELS, WORLD_RULES, type WorldLevel } from '../data/story';
+import { ENTITIES } from '../data/entities';
+import {
+  ARCHETYPES,
+  FRAGMENTS,
+  INTERMISSIONS,
+  INTRO_LINES,
+  NPC_DIALOGUES,
+  NPC_ITEM_LINES,
+  OUTRO_LINES,
+  WORLD_LEVELS,
+  WORLD_RULES,
+  type DialogueNpcId,
+  type OutroRevelationId,
+  type WorldLevel,
+} from '../data/story';
 import { themeForFloor } from '../procedural/DungeonGenerator';
 
 /** World-level entry for a floor on a difficulty tier (follows the tier's revealed cycle). */
@@ -86,4 +100,47 @@ export function buildDialogue(floor: number, difficulty = 0): DialogueLine[] {
   }
 
   return lines;
+}
+
+/** Deterministic hash used to pick a stable line from a pool. */
+function hashLineKey(key: number): number {
+  let h = (Math.floor(key) | 0) >>> 0;
+  h = Math.imul(h ^ (h >>> 16), 0x45d9f3b) >>> 0;
+  h = Math.imul(h ^ (h >>> 16), 0x45d9f3b) >>> 0;
+  return (h ^ (h >>> 16)) >>> 0;
+}
+
+/** Pick one line from a pool deterministically by `key` (null when empty). */
+export function pickLine(pool: readonly string[], key: number): string | null {
+  if (pool.length === 0) {
+    return null;
+  }
+  return pool[hashLineKey(key) % pool.length];
+}
+
+/** Lines shown when the hero interacts with an NPC (gift pool for item-givers, else dialogue). */
+export function npcInteractionLines(npcId: string, key: number): string[] {
+  const interaction = ENTITIES[npcId]?.interaction;
+  const id = npcId as DialogueNpcId;
+  const pool = interaction?.kind === 'item' ? NPC_ITEM_LINES[id] : NPC_DIALOGUES[id];
+  const picked = pool ? pickLine(pool, key) : null;
+  if (picked) {
+    return [picked];
+  }
+  return interaction?.lines ? [...interaction.lines] : [];
+}
+
+/** Intermission lines for a world level (empty when none are authored). */
+export function intermissionForLevel(level: number): string[] {
+  return [...(INTERMISSIONS[level] ?? [])];
+}
+
+/** Opening lines for a fresh climb (tier 0, floor 1). */
+export function introLines(): string[] {
+  return [...INTRO_LINES];
+}
+
+/** Outro lines for a revelation granted by clearing a tier (empty when none). */
+export function outroLines(revelationId: string): string[] {
+  return [...(OUTRO_LINES[revelationId as OutroRevelationId] ?? [])];
 }

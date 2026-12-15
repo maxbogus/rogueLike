@@ -47,15 +47,26 @@ yarn format:check   # prettier --check .
 - Два вида этажей (`floorKindForFloor(seed, floor)`): `residential` — NPC и приход монстра
   после `monsterArrivalTurn` ходов (детерминированно); `wild` — только монстры.
 - Акторы (монстры/NPC) живут в `GameState.actors`. Взаимодействие с NPC — `interactWithNpc`
-  (клавиша «Пробел»): разовый предмет (бесплатно или за integrity) либо реплика.
+  (клавиша «Пробел»): разовый предмет за цену (integrity/energy/trade — бесплатных предметов
+  нет, проверяется валидацией) либо реплика. С не-враждебным актёром можно поменяться местами
+  (`GameState.swapWithActor`, движение в NPC) — в городе не застрять.
 - Бой с игроком: движение в монстра — удар (`GameState.tryAttack`), после каждого хода —
   AI-тик акторов (`tickActors`): монстры/NPC действуют через `AIBrain` (игрок — враждебная
   цель, монстры бьют и игрока, и NPC); занятые клетки не перекрываются.
+- Энергия: `DEFAULT_ENERGY` (cap). Тратится магией «Воля» (`GameState.castSpell`, клавиша M —
+  бьёт ближайшего враждебного в радиусе видимости, 20 энергии), восстанавливается отдыхом
+  (`GameState.rest`, клавиша R — тратит ход, +15) и расходником `energy_cell`; ловушки/артефакты
+  её сливают. `SAVE_VERSION` 7 (энергия уже в сейве).
+- Предметы (`src/data/items.ts`): расходники (`potion`, `great_potion`, `energy_cell`),
+  оружие (`dagger`, `sword`, `club`), броня (`armor`, `plate`), артефакты (`memory_fragment`,
+  `echo_shard`). Инвентарь (`src/game/inventoryView.ts`) показывает сравнение выбранного
+  оружия/брони с надетым в слоте (`equippedComparison`).
 - Дроп: гибель монстра детерминированно роняет предмет из его `loot` (клетка гибели,
   `floorItems`); бросок — `rollLoot` в `src/procedural/loot.ts` от seed+floor+turn+actor.
 - Прокачка (T4.7): убийство даёт XP (`xp` у монстров), порог → уровень (+макс. целостность,
   +1 очко трейта). Трейты — `src/data/traits.ts` (1-3 ранга), выбор `GameState.chooseTrait`
-  (клавиши Z/X/C/V); `PLAYER.statGrowth` масштабирует старт по тирам; `SAVE_VERSION` 7.
+  (клавиши Z/X/N/V); `C` — экран персонажа с меню трейтов и описаниями (`src/game/traitsView.ts`);
+  `PLAYER.statGrowth` масштабирует старт по тирам; `SAVE_VERSION` 7.
 - Имя героя раскрывается на тире 2 — там, где достижим worldLevel 9 «Имя» (cap 9).
   Откровения по тирам: 0 — «Пространство» (REV-2), 1 — «Враги» (REV-3),
   2 — «Имя» (REV-1) + «Система» (REV-4); `revelationsForTier`, вывод в результатах.

@@ -8,6 +8,7 @@
  */
 
 import type { MaterializeRecipe } from '../data/recipes';
+import { effectiveMaterializeCost } from '../procedural/reality';
 
 export type MaterializeFailure =
   'dead' | 'from_nothing' | 'missing_source' | 'not_enough_integrity';
@@ -23,6 +24,8 @@ export interface MaterializeResult {
 export interface MaterializeContext {
   integrity: number;
   inventory: readonly string[];
+  /** Floor reality coefficient (0 = deep system, 1 = surface/Logos); defaults to 0. */
+  reality?: number;
 }
 
 function failure(reason: MaterializeFailure): MaterializeResult {
@@ -55,14 +58,16 @@ export function materializeRecipe(
     }
     remaining.splice(index, 1);
   }
+  // Reality raises the price toward the surface (the «Logos» costs more belief).
+  const cost = effectiveMaterializeCost(recipe.integrityCost, context.reality ?? 0);
   // Must survive the cost: spending your last integrity would be death, which
   // the "no returning the dead" taboo forbids.
-  if (context.integrity <= recipe.integrityCost) {
+  if (context.integrity <= cost) {
     return failure('not_enough_integrity');
   }
   return {
     ok: true,
-    integritySpent: recipe.integrityCost,
+    integritySpent: cost,
     consumed: [...recipe.consumes],
     produced: recipe.produces,
   };

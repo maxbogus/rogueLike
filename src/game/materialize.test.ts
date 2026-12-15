@@ -70,4 +70,22 @@ describe('materializeRecipe', () => {
     const two = materializeRecipe(twice, { integrity: 10, inventory: ['dagger', 'dagger'] });
     expect(two.ok).toBe(true);
   });
+
+  it('scales the cost with reality and checks the taboo against the scaled cost', () => {
+    const atSurface = materializeRecipe(recipe(), {
+      integrity: 10,
+      inventory: ['dagger'],
+      reality: 1,
+    });
+    expect(atSurface.ok).toBe(true);
+    expect(atSurface.integritySpent).toBe(6);
+
+    const tooPoor = materializeRecipe(recipe(), {
+      integrity: 6,
+      inventory: ['dagger'],
+      reality: 1,
+    });
+    expect(tooPoor.ok).toBe(false);
+    expect(tooPoor.reason).toBe('not_enough_integrity');
+  });
 });

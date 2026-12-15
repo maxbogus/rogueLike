@@ -1,5 +1,14 @@
 import type { WorldLevel, WorldRule } from './types';
 
+/**
+ * Threshold between the system (dream) and the Logos (reality): world level 8
+ * is intentionally absent from `WORLD_LEVELS` (levels run 0..7, then 9). It is
+ * the unrepresentable «порог перехода» where the ascent wakes up — a boundary
+ * the hero crosses, not a floor he stands on. Kept as a named constant so the
+ * gap reads as a deliberate story beat, not a typo.
+ */
+export const WORLD_LEVEL_THRESHOLD = 8;
+
 /** World rules the hero learns, keyed by the level at which each is revealed. */
 export const WORLD_RULES: WorldRule[] = [
   {

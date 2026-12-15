@@ -1,6 +1,24 @@
 import { describe, expect, it } from 'vitest';
-import { ARCHETYPES, FRAGMENTS, WORLD_RULES } from '../data/story';
-import { buildDialogue, buildFloorStory, formatFloorStory, storyLevelForFloor } from './storyView';
+import {
+  ARCHETYPES,
+  FRAGMENTS,
+  INTERMISSIONS,
+  NPC_DIALOGUES,
+  NPC_ITEM_LINES,
+  OUTRO_LINES,
+  WORLD_RULES,
+} from '../data/story';
+import {
+  buildDialogue,
+  buildFloorStory,
+  formatFloorStory,
+  intermissionForLevel,
+  introLines,
+  npcInteractionLines,
+  outroLines,
+  pickLine,
+  storyLevelForFloor,
+} from './storyView';
 
 describe('storyLevelForFloor', () => {
   it('maps the floor theme cycle to world levels', () => {
@@ -69,5 +87,32 @@ describe('buildDialogue', () => {
 
   it('is deterministic per floor', () => {
     expect(buildDialogue(5, 2)).toEqual(buildDialogue(5, 2));
+  });
+});
+
+describe('dialogue pool wiring', () => {
+  it('pickLine is deterministic and stays inside the pool', () => {
+    const pool = ['a', 'b', 'c'];
+    expect(pickLine(pool, 42)).toBe(pickLine(pool, 42));
+    expect(pool).toContain(pickLine(pool, 42));
+    expect(pickLine([], 42)).toBeNull();
+  });
+
+  it('npcInteractionLines picks from the dialogue pool for dialogue NPCs', () => {
+    const lines = npcInteractionLines('commoner', 7);
+    expect(lines).toHaveLength(1);
+    expect(NPC_DIALOGUES.commoner).toContain(lines[0]);
+  });
+
+  it('npcInteractionLines picks from the gift pool for item-giving NPCs', () => {
+    const lines = npcInteractionLines('strong_fonter', 7);
+    expect(lines).toHaveLength(1);
+    expect(NPC_ITEM_LINES.strong_fonter).toContain(lines[0]);
+  });
+
+  it('exposes intermissions, intro and outro lines', () => {
+    expect(intermissionForLevel(0)).toEqual(INTERMISSIONS[0]);
+    expect(introLines().length).toBeGreaterThan(0);
+    expect(outroLines('REV-1')).toEqual(OUTRO_LINES['REV-1']);
   });
 });

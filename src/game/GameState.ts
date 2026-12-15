@@ -1,6 +1,7 @@
 import { ENTITIES, PLAYER, type NpcInteractionKind } from '../data/entities';
 import { ITEMS, type Visibility } from '../data/items';
 import { RECIPES } from '../data/recipes';
+import { ARTIFACTS } from '../data/story/artifacts';
 import { FLOORS_PER_DIFFICULTY, floorsForDifficulty } from '../data/story/tiers';
 import { TRAPS } from '../data/traps';
 import { TRAITS } from '../data/traits';
@@ -12,6 +13,7 @@ import { visibleCells, visionRadius } from '../domain/map/fog';
 import { DungeonGenerator, type GeneratedFloor } from '../procedural/DungeonGenerator';
 import { SeededRandom } from '../procedural/random';
 import { rollLoot } from '../procedural/loot';
+import { beliefPotency, realityForFloor } from '../procedural/reality';
 import {
   monsterArrivalTurn,
   spawnArrivingMonster,
@@ -28,10 +30,17 @@ import {
   maxIntegrityFor,
   xpForNextLevel,
 } from './progression';
+import { npcInteractionLines } from './storyView';
 import { isTrapDetected, resolveTrapTrigger, type TrapPlacement, type TrapTrigger } from './traps';
 
 export const SAVE_VERSION = 7;
 export const DEFAULT_ENERGY = 100;
+/** Energy spent to cast the «Воля» spell. */
+export const SPELL_ENERGY_COST = 20;
+/** Extra attack power added to the spell's damage before defence. */
+export const SPELL_DAMAGE_BONUS = 3;
+/** Energy recovered by resting for a turn. */
+export const REST_ENERGY_GAIN = 15;
 export const START_POSITION: Position = { x: 1, y: 1 };
 
 /** Salt for the deterministic actor AI tick RNG (seed + floor + turns). */
@@ -43,6 +52,15 @@ export interface PlayerAttack {
   damage: number;
   killed: boolean;
   position: Position;
+}
+
+/** Outcome of the hero's energy-powered spell («Воля»). */
+export interface PlayerSpell {
+  actorId: string;
+  damage: number;
+  killed: boolean;
+  position: Position;
+  energySpent: number;
 }
 
 export interface Equipment {
@@ -73,8 +91,12 @@ export interface NpcInteractionResult {
   kind: NpcInteractionKind;
   /** Item granted when `kind === 'item'`. */
   itemId?: string;
-  /** Integrity paid for the item (0 when free). */
+  /** Integrity paid for the item (0 when none). */
   costPaid: number;
+  /** Energy paid for the item (0 when none). */
+  energyPaid?: number;
+  /** Item handed over in trade (undefined when none). */
+  tradedItemId?: string;
   /** Lines shown to the hero. */
   lines: string[];
 }
@@ -305,6 +327,11 @@ export class GameState {
     return this.data.energy;
   }
 
+  /** Energy cap (regeneration and consumables clamp to this). */
+  get maxEnergy(): number {
+    return DEFAULT_ENERGY;
+  }
+
   get floor(): number {
     return this.data.floor;
   }
@@ -320,6 +347,11 @@ export class GameState {
   /** Final floor (surface) for the current difficulty tier. */
   get finalFloor(): number {
     return floorsForDifficulty(this.data.difficulty);
+  }
+
+  /** Reality coefficient of the current floor (0 = deep system, 1 = surface/Logos). */
+  get reality(): number {
+    return realityForFloor(this.data.floor, this.data.difficulty);
   }
 
   get position(): Position {
@@ -531,6 +563,110 @@ export class GameState {
   }
 
   /**
+   * Rest for a turn to recover energy (the REST action). Returns the gained
+   * energy, or null when energy is already full. Like a move, it advances the
+   * floor: lingering can call a monster on an inhabited floor.
+   */
+  rest(): { energyGained: number } | null {
+    if (this.data.energy >= this.maxEnergy) {
+      return null;
+    }
+    const before = this.data.energy;
+    this.data.energy = Math.min(this.maxEnergy, this.data.energy + REST_ENERGY_GAIN);
+    this.data.turnsOnFloor += 1;
+    this.tickArrivals();
+    this.tickActors();
+    return { energyGained: this.data.energy - before };
+  }
+
+  /**
+   * Cast the «Воля» spell: spend energy to strike the nearest hostile actor
+   * within vision range. Returns null when energy is short or no hostile is in
+   * range. A kill drops loot and awards XP like a bump attack.
+   */
+  castSpell(): PlayerSpell | null {
+    if (this.data.energy < SPELL_ENERGY_COST) {
+      return null;
+    }
+    const target = this.nearestHostileInRange(visionRadius(this.awareness));
+    if (!target) {
+      return null;
+    }
+    const config = ENTITIES[target.actor.id];
+    if (!config) {
+      return null;
+    }
+    this.data.energy -= SPELL_ENERGY_COST;
+    const damage = computeDamage(this.attack + SPELL_DAMAGE_BONUS, config.stats.defence);
+    target.actor.hp = Math.max(0, target.actor.hp - damage);
+    const killed = target.actor.hp <= 0;
+    const outcome: PlayerSpell = {
+      actorId: target.actor.id,
+      damage,
+      killed,
+      position: { ...target.actor.position },
+      energySpent: SPELL_ENERGY_COST,
+    };
+    if (killed) {
+      this.onActorDeath(target.actor);
+      this.data.actors.splice(target.index, 1);
+    }
+    this.tickActors();
+    return outcome;
+  }
+
+  /** Nearest living hostile actor within `radius` (Manhattan), tie-broken by order. */
+  private nearestHostileInRange(radius: number): { actor: FloorActor; index: number } | null {
+    let best: { actor: FloorActor; index: number; dist: number } | null = null;
+    for (let index = 0; index < this.data.actors.length; index++) {
+      const actor = this.data.actors[index];
+      if (actor.hp <= 0) {
+        continue;
+      }
+      const config = ENTITIES[actor.id];
+      if (!config || PLAYER.relations[config.faction] !== 'hostile') {
+        continue;
+      }
+      const dist =
+        Math.abs(actor.position.x - this.data.position.x) +
+        Math.abs(actor.position.y - this.data.position.y);
+      if (dist > radius) {
+        continue;
+      }
+      if (!best || dist < best.dist) {
+        best = { actor, index, dist };
+      }
+    }
+    return best ? { actor: best.actor, index: best.index } : null;
+  }
+
+  /**
+   * Swap places with a non-hostile actor (NPC / zen master) on `target` so the
+   * hero can never be walled in by residents. Hostile actors still take a
+   * bump-attack instead. Returns false when no swappable actor is there.
+   */
+  swapWithActor(target: Position): boolean {
+    const actor = this.data.actors.find(
+      (candidate) =>
+        candidate.hp > 0 && candidate.position.x === target.x && candidate.position.y === target.y,
+    );
+    if (!actor) {
+      return false;
+    }
+    const config = ENTITIES[actor.id];
+    if (!config || PLAYER.relations[config.faction] === 'hostile') {
+      return false;
+    }
+    const from = { ...this.data.position };
+    actor.position = { ...from };
+    this.data.position = { ...target };
+    this.data.turnsOnFloor += 1;
+    this.tickArrivals();
+    this.tickActors();
+    return true;
+  }
+
+  /**
    * Run one AI turn for every living actor (monsters + NPCs) through the shared
    * `AIBrain`, treating the hero as one more entity. Monsters hunt and strike
    * the hero and NPCs, NPCs fight back (emergent war), positions and hp are
@@ -660,8 +796,9 @@ export class GameState {
 
   /**
    * Interact with an NPC standing on `position` (T4.4). A one-shot: the NPC is
-   * marked spent. A paid item deducts integrity and is refused when the hero
-   * cannot afford it (it would drop to zero or below).
+   * marked spent. An item interaction is refused when the hero cannot afford
+   * its price — there are no free items: integrity must stay above zero, energy
+   * must cover the price and a trade item must be in the bag.
    */
   interactWithNpc(position: Position): NpcInteractionResult | null {
     const actor = this.data.actors.find(
@@ -678,12 +815,26 @@ export class GameState {
       if (!interaction.itemId) {
         return null;
       }
-      const cost = interaction.cost?.integrity ?? 0;
-      if (cost > 0 && this.data.integrity <= cost) {
+      const integrityCost = interaction.cost?.integrity ?? 0;
+      const energyCost = interaction.cost?.energy ?? 0;
+      const tradeItem = interaction.cost?.trade;
+      if (integrityCost > 0 && this.data.integrity <= integrityCost) {
         return null;
       }
-      if (cost > 0) {
-        this.data.integrity -= cost;
+      if (energyCost > 0 && this.data.energy < energyCost) {
+        return null;
+      }
+      if (tradeItem && !this.hasItem(tradeItem)) {
+        return null;
+      }
+      if (integrityCost > 0) {
+        this.data.integrity -= integrityCost;
+      }
+      if (energyCost > 0) {
+        this.data.energy -= energyCost;
+      }
+      if (tradeItem) {
+        this.removeOne(tradeItem);
       }
       actor.interacted = true;
       this.addToInventory(interaction.itemId);
@@ -691,12 +842,19 @@ export class GameState {
         npcId: actor.id,
         kind: 'item',
         itemId: interaction.itemId,
-        costPaid: cost,
-        lines: [...interaction.lines],
+        costPaid: integrityCost,
+        energyPaid: energyCost,
+        tradedItemId: tradeItem,
+        lines: npcInteractionLines(actor.id, this.interactionKey(actor)),
       };
     }
     actor.interacted = true;
-    return { npcId: actor.id, kind: 'dialogue', costPaid: 0, lines: [...interaction.lines] };
+    return {
+      npcId: actor.id,
+      kind: 'dialogue',
+      costPaid: 0,
+      lines: npcInteractionLines(actor.id, this.interactionKey(actor)),
+    };
   }
 
   /** Interact with an NPC on a cell adjacent to the hero, if any. */
@@ -714,6 +872,17 @@ export class GameState {
       }
     }
     return null;
+  }
+
+  /** Deterministic key for picking a stable NPC line from its dialogue pool. */
+  private interactionKey(actor: FloorActor): number {
+    return (
+      this.data.seed ^
+      (this.data.floor * 977) ^
+      (this.data.turnsOnFloor * 131) ^
+      (actor.position.x * 31) ^
+      (actor.position.y * 17)
+    );
   }
 
   /** Fire the first untriggered trap at `position` (defaults to the hero's cell). */
@@ -782,22 +951,55 @@ export class GameState {
     return picked.itemId;
   }
 
-  /** Use a consumable or a heal-bearing artifact: consume it and restore integrity. */
+  /** Drop one item from the inventory onto the floor at `position` (hero's cell by default). */
+  dropItem(itemId: string, position: Position = this.data.position): boolean {
+    if (!this.hasItem(itemId)) {
+      return false;
+    }
+    this.removeOne(itemId);
+    this.placeItem(itemId, position);
+    return true;
+  }
+
+  /** Use a consumable or a heal-bearing artifact: consume it and restore integrity/energy. */
   useItem(itemId: string): boolean {
     const config = ITEMS[itemId];
     if (!config || !this.hasItem(itemId)) {
       return false;
     }
-    const heal = config.effect.heal ?? 0;
-    const usable = config.kind === 'consumable' || (config.kind === 'artifact' && heal > 0);
+    const isArtifact = config.kind === 'artifact';
+    const baseHeal = config.effect.heal ?? 0;
+    const energyRestore = config.effect.energyRestore ?? 0;
+    const usable = config.kind === 'consumable' || (isArtifact && baseHeal > 0);
     if (!usable) {
+      return false;
+    }
+    // Belief-heal artifacts decay with reality; an inert relic cannot be used.
+    const heal = isArtifact ? Math.ceil(baseHeal * this.artifactPotency(itemId)) : baseHeal;
+    if (isArtifact && heal <= 0) {
       return false;
     }
     this.removeOne(itemId);
     if (heal > 0) {
       this.data.integrity = Math.min(this.maxIntegrity, this.data.integrity + heal);
     }
+    if (energyRestore > 0) {
+      this.data.energy = Math.min(this.maxEnergy, this.data.energy + energyRestore);
+    }
     return true;
+  }
+
+  /**
+   * Potency of a belief-active artifact's effect/cost at the current reality
+   * (1 = full at the epicentre, 0 = inert at the surface). Non-belief items
+   * never decay.
+   */
+  private artifactPotency(itemId: string): number {
+    const artifact = ARTIFACTS.find((candidate) => candidate.id === itemId);
+    if (!artifact || !artifact.beliefActive) {
+      return 1;
+    }
+    return beliefPotency(this.reality);
   }
 
   /** Apply the passive cost of every owned artifact (one turn tick). */
@@ -807,11 +1009,15 @@ export class GameState {
       if (!cost) {
         continue;
       }
+      const potency = this.artifactPotency(itemId);
+      if (potency <= 0) {
+        continue;
+      }
       if (cost.integrity_drain && cost.integrity_drain > 0) {
-        this.takeDamage(cost.integrity_drain);
+        this.takeDamage(Math.ceil(cost.integrity_drain * potency));
       }
       if (cost.energy_drain && cost.energy_drain > 0) {
-        this.data.energy = Math.max(0, this.data.energy - cost.energy_drain);
+        this.data.energy = Math.max(0, this.data.energy - Math.ceil(cost.energy_drain * potency));
       }
     }
   }
@@ -849,6 +1055,7 @@ export class GameState {
     const result = materializeRecipe(recipe, {
       integrity: this.data.integrity,
       inventory: this.data.inventory,
+      reality: this.reality,
     });
     if (!result.ok) {
       return false;

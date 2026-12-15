@@ -31,7 +31,7 @@ export function difficultyForFloor(floor: number): FloorDifficulty {
   return {
     floor: f,
     statScale: 1 + (f - 1) * STAT_SCALE_PER_FLOOR,
-    monsterCount: f,
+    monsterCount: 2 * f + 2,
     roomCount: Math.min(MAX_ROOMS, BASE_ROOMS + (f - 1)),
   };
 }

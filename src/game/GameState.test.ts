@@ -4,7 +4,13 @@ import { FLOORS_PER_DIFFICULTY } from '../data/story/tiers';
 import type { Position } from '../domain/entities/Entity';
 import { Tile, type GeneratedFloor } from '../procedural/DungeonGenerator';
 import { monsterArrivalTurn } from '../procedural/spawn';
-import { DEFAULT_ENERGY, GameState, type FloorActor } from './GameState';
+import {
+  DEFAULT_ENERGY,
+  GameState,
+  REST_ENERGY_GAIN,
+  SPELL_ENERGY_COST,
+  type FloorActor,
+} from './GameState';
 import { xpForNextLevel } from './progression';
 
 describe('GameState.createNew', () => {
@@ -412,6 +418,51 @@ describe('GameState.materialize', () => {
   });
 });
 
+describe('GameState reality (T5.2)', () => {
+  it('is 0 at the bottom of a tier and 1 at its surface', () => {
+    const state = GameState.createNew(1);
+    expect(state.reality).toBe(0);
+    while (state.floor < state.finalFloor) {
+      state.ascend();
+    }
+    expect(state.reality).toBe(1);
+  });
+
+  it('scales materialization cost up with reality', () => {
+    const base = GameState.createNew(1);
+    const deep = GameState.fromSave({ ...base.toJSON(), floor: 7, integrity: 20 });
+    deep.addToInventory('echo_shard');
+    expect(deep.reality).toBe(1);
+    expect(deep.materialize('forge_armor')).toBe(true);
+    expect(deep.integrity).toBe(20 - 8);
+  });
+
+  it('decays belief artifacts to inert at the surface', () => {
+    const base = GameState.createNew(1);
+    const deep = GameState.fromSave({ ...base.toJSON(), floor: 7, integrity: 20, energy: 100 });
+    deep.addToInventory('echo_shard');
+    deep.applyArtifactCosts();
+    expect(deep.integrity).toBe(20);
+    expect(deep.energy).toBe(100);
+  });
+
+  it('halves artifact potency midway up a tier', () => {
+    const base = GameState.createNew(1);
+    const mid = GameState.fromSave({ ...base.toJSON(), floor: 4, integrity: 4, energy: 100 });
+    mid.addToInventory('echo_shard');
+    mid.applyArtifactCosts();
+    expect(mid.integrity).toBe(3);
+    expect(mid.energy).toBe(99);
+  });
+
+  it('makes a belief-heal artifact inert at the surface', () => {
+    const base = GameState.createNew(1);
+    const deep = GameState.fromSave({ ...base.toJSON(), floor: 7, integrity: 3 });
+    expect(deep.inventory).toContain('memory_fragment');
+    expect(deep.useItem('memory_fragment')).toBe(false);
+  });
+});
+
 describe('GameState.unlockNextDifficulty', () => {
   it('unlocks the next tier without starting a new run', () => {
     const state = GameState.createNew(1);
@@ -608,18 +659,31 @@ describe('GameState.interactWithNpc', () => {
     });
   }
 
-  it('gives a free item and marks the NPC spent (one-shot)', () => {
+  it('charges energy for an item and marks the NPC spent (one-shot)', () => {
     const state = placeActor({ id: 'elder', hp: 4 });
     const integrityBefore = state.integrity;
+    const energyBefore = state.energy;
 
     const result = state.interactWithAdjacentNpc();
     expect(result?.kind).toBe('item');
     expect(result?.itemId).toBe('potion');
     expect(result?.costPaid).toBe(0);
+    expect(result?.energyPaid).toBe(15);
     expect(state.inventory).toContain('potion');
     expect(state.integrity).toBe(integrityBefore);
+    expect(state.energy).toBe(energyBefore - 15);
     expect(state.actors[0].interacted).toBe(true);
     expect(state.interactWithAdjacentNpc()).toBeNull();
+  });
+
+  it('refuses an energy-priced item when the hero is short on energy', () => {
+    const state = placeActor({ id: 'elder', hp: 4 });
+    const tired = GameState.fromSave({ ...state.toJSON(), energy: 10 });
+
+    expect(tired.interactWithAdjacentNpc()).toBeNull();
+    expect(tired.energy).toBe(10);
+    expect(tired.inventory).not.toContain('potion');
+    expect(tired.actors[0].interacted).toBe(false);
   });
 
   it('charges integrity for a paid item', () => {
@@ -817,7 +881,7 @@ describe('GameState actor tick', () => {
 });
 
 describe('GameState loot drops', () => {
-  const escalatorLoot = ['dagger', 'sword'];
+  const escalatorLoot = ENTITIES.escalator.loot?.drops.map((drop) => drop.itemId) ?? [];
 
   it('drops an item from the loot table on the cell of a killed monster', () => {
     const state = combatState({ x: 2, y: 2 }, [
@@ -960,5 +1024,131 @@ describe('GameState progression (XP, levels, traits, tier growth)', () => {
     expect(restored.traitPoints).toBe(0);
     expect(restored.traitRanks).toEqual({ skeptic: 1 });
     expect(restored.maxIntegrity).toBe(state.maxIntegrity);
+  });
+});
+
+describe('dropItem', () => {
+  it('moves an item from the bag onto the floor at the hero cell', () => {
+    const state = GameState.createNew(1);
+    state.addToInventory('potion');
+    const floorBefore = state.floorItems.length;
+
+    expect(state.dropItem('potion')).toBe(true);
+    expect(state.inventory).not.toContain('potion');
+    expect(state.floorItems).toHaveLength(floorBefore + 1);
+    expect(state.floorItems).toContainEqual({
+      itemId: 'potion',
+      position: { ...state.position },
+    });
+  });
+
+  it('returns false when the item is not in the bag', () => {
+    const state = GameState.createNew(1);
+    expect(state.dropItem('sword')).toBe(false);
+  });
+
+  it('drops at a requested cell', () => {
+    const state = GameState.createNew(1);
+    state.addToInventory('potion');
+    expect(state.dropItem('potion', { x: 3, y: 4 })).toBe(true);
+    expect(state.floorItems).toContainEqual({ itemId: 'potion', position: { x: 3, y: 4 } });
+  });
+});
+
+describe('GameState.useItem (energy consumables)', () => {
+  it('an energy cell restores energy and is consumed', () => {
+    const state = GameState.fromSave({ ...GameState.createNew(1).toJSON(), energy: 30 });
+    state.addToInventory('energy_cell');
+
+    expect(state.useItem('energy_cell')).toBe(true);
+    expect(state.inventory).not.toContain('energy_cell');
+    expect(state.energy).toBe(55);
+  });
+
+  it('restoring energy clamps at the cap', () => {
+    const state = GameState.fromSave({ ...GameState.createNew(1).toJSON(), energy: 95 });
+    state.addToInventory('energy_cell');
+
+    expect(state.useItem('energy_cell')).toBe(true);
+    expect(state.energy).toBe(state.maxEnergy);
+  });
+});
+
+describe('GameState.rest', () => {
+  it('recovers energy and advances the floor turn counter', () => {
+    const state = GameState.fromSave({ ...GameState.createNew(1).toJSON(), energy: 40 });
+    const turnsBefore = state.turnsOnFloor;
+
+    const result = state.rest();
+
+    expect(result?.energyGained).toBe(REST_ENERGY_GAIN);
+    expect(state.energy).toBe(40 + REST_ENERGY_GAIN);
+    expect(state.turnsOnFloor).toBe(turnsBefore + 1);
+  });
+
+  it('returns null when energy is already full', () => {
+    const state = GameState.createNew(1);
+    expect(state.rest()).toBeNull();
+    expect(state.energy).toBe(DEFAULT_ENERGY);
+  });
+});
+
+describe('GameState.castSpell («Воля»)', () => {
+  it('spends energy and damages the nearest hostile in vision range', () => {
+    const state = combatState({ x: 2, y: 2 }, [
+      { id: 'escalator', hp: 8, position: { x: 4, y: 2 } },
+    ]);
+    const energyBefore = state.energy;
+
+    const spell = state.castSpell();
+
+    expect(spell?.actorId).toBe('escalator');
+    expect(spell?.energySpent).toBe(SPELL_ENERGY_COST);
+    expect(spell?.damage).toBeGreaterThan(0);
+    expect(state.energy).toBe(energyBefore - SPELL_ENERGY_COST);
+  });
+
+  it('returns null when there is no hostile in range or energy is short', () => {
+    const empty = combatState({ x: 2, y: 2 }, []);
+    expect(empty.castSpell()).toBeNull();
+
+    const withFoe = combatState({ x: 2, y: 2 }, [
+      { id: 'escalator', hp: 8, position: { x: 3, y: 2 } },
+    ]);
+    const tired = GameState.fromSave({ ...withFoe.toJSON(), energy: SPELL_ENERGY_COST - 1 });
+    expect(tired.castSpell()).toBeNull();
+    expect(tired.energy).toBe(SPELL_ENERGY_COST - 1);
+  });
+
+  it('awards loot and XP when the spell kills', () => {
+    const state = combatState({ x: 2, y: 2 }, [
+      { id: 'escalator', hp: 1, position: { x: 3, y: 2 } },
+    ]);
+
+    const spell = state.castSpell();
+
+    expect(spell?.killed).toBe(true);
+    expect(state.xp).toBe(ENTITIES.escalator.xp);
+    expect(state.actors.some((actor) => actor.id === 'escalator')).toBe(false);
+  });
+});
+
+describe('GameState.swapWithActor', () => {
+  it('swaps positions with a non-hostile NPC', () => {
+    const state = combatState({ x: 2, y: 2 }, [{ id: 'elder', hp: 4, position: { x: 3, y: 2 } }]);
+
+    expect(state.swapWithActor({ x: 3, y: 2 })).toBe(true);
+    expect(state.position).toEqual({ x: 3, y: 2 });
+    expect(state.actors[0].position).toEqual({ x: 2, y: 2 });
+  });
+
+  it('refuses to swap with a hostile monster or an empty cell', () => {
+    const state = combatState({ x: 2, y: 2 }, [
+      { id: 'escalator', hp: 8, position: { x: 3, y: 2 } },
+    ]);
+
+    expect(state.swapWithActor({ x: 3, y: 2 })).toBe(false);
+    expect(state.position).toEqual({ x: 2, y: 2 });
+    expect(state.swapWithActor({ x: 4, y: 4 })).toBe(false);
   });
 });
