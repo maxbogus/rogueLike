@@ -257,6 +257,29 @@ export const ENTITIES: Record<string, EntityConfig> = {
     tags: ['archetype', 'teacher'],
   },
 
+  // Weak monster that spawns on early floors (T3.7 budget fix for floors 1-2)
+  weak_monster: {
+    id: "weak_monster",
+    name: "Услабленный монстр",
+    glyph: "W",
+    color: "#ffd54f",
+    kind: "monster",
+    stats: { hp: 3, attack: 1, defence: 0, speed: 1 },
+    behavior: "flee",
+    actorType: "rational",
+    faction: "monster",
+    relations: { player: "hostile", npc: "hostile" },
+    spawn: { minFloor: 1, weight: 2, count: 1 },
+    xp: 1,
+    loot: {
+      drops: [
+        { itemId: "dagger", weight: 1 },
+        { itemId: "energy_cell", weight: 1 },
+      ],
+    },
+    tags: ["archetype", "weak_fon", "easy"],
+  },
+
   // --- Ordinary people / weak & strong fon ---
   commoner: {
     id: 'commoner',

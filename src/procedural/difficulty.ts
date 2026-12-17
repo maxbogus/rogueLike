@@ -24,6 +24,8 @@ const BASE_FLOOR = 1;
 const BASE_ROOMS = 7;
 const MAX_ROOMS = 14;
 const STAT_SCALE_PER_FLOOR = 0.2;
+const MAX_MONSTERS = 12;     // лимит Budget: на глубоких этажах cap
+const MIN_MONSTERS = 3;      // минимум: этажи 1-2 не должны быть пустыми
 
 /** Deterministic difficulty for a floor; non-positive floors clamp to floor 1. */
 export function difficultyForFloor(floor: number): FloorDifficulty {
@@ -31,7 +33,7 @@ export function difficultyForFloor(floor: number): FloorDifficulty {
   return {
     floor: f,
     statScale: 1 + (f - 1) * STAT_SCALE_PER_FLOOR,
-    monsterCount: 2 * f + 2,
+    monsterCount: Math.max(MIN_MONSTERS, Math.min(MAX_MONSTERS, 2 * f + 2)),
     roomCount: Math.min(MAX_ROOMS, BASE_ROOMS + (f - 1)),
   };
 }

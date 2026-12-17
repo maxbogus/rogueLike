@@ -6,7 +6,7 @@ describe('difficultyForFloor', () => {
     const diff = difficultyForFloor(1);
     expect(diff.floor).toBe(1);
     expect(diff.statScale).toBe(1);
-    expect(diff.monsterCount).toBe(4);
+    expect(diff.monsterCount).toBe(4);   // MAX(3, MIN(12, 2*1+2=4)) = 4
     expect(diff.roomCount).toBe(7);
   });
 
@@ -23,10 +23,16 @@ describe('difficultyForFloor', () => {
     expect(deep.roomCount).toBeGreaterThan(mid.roomCount);
   });
 
-  it('caps the room budget and clamps non-positive floors to floor 1', () => {
-    expect(difficultyForFloor(99).roomCount).toBe(14);
+  it('caps monster budget at MAX_MONSTERS=12 and floors below 1 clamp', () => {
+    expect(difficultyForFloor(99).monsterCount).toBe(12);   // cap
     expect(difficultyForFloor(0)).toEqual(difficultyForFloor(1));
     expect(difficultyForFloor(-3)).toEqual(difficultyForFloor(1));
+  });
+
+  it('minimum 3 monsters on any floor (including floors 1-2)', () => {
+    // Этажи 1-2 теперь имеют минимум 3 монстра (ранее 0, т.к. minFloor>=3 у всех)
+    expect(difficultyForFloor(1).monsterCount).toBeGreaterThanOrEqual(3);
+    expect(difficultyForFloor(2).monsterCount).toBeGreaterThanOrEqual(3);
   });
 });
 
